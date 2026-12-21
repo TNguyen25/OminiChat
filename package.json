@@ -1,0 +1,24 @@
+{
+  "name": "ominichat-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hộp thư chat gộp nhiều kênh dạng PWA, có phân quyền nhân viên",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "icons": "node scripts/build-icons.js",
+    "check": "node scripts/check-fields.js && node scripts/check-icons.js && node scripts/check-radius.js && node scripts/check-images.js",
+    "test": "npm run check && node scripts/smoke-test.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "express": "^4.21.2",
+    "lucide-static": "^1.94.0",
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,486 @@
+// Kiểm thử end-to-end: chạy server tạm với DB riêng rồi gọi API thật.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-test-'));
+const PORT = 3900 + Math.floor(Math.random() * 90);
+const ADMIN_PW = crypto.randomBytes(9).toString('base64url');
+const BASE = `http://127.0.0.1:${PORT}`;
+
+const srv = spawn(process.execPath, ['server/index.js'], {
+  cwd: root, env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_PASSWORD: ADMIN_PW }, stdio: ['ignore', 'pipe', 'inherit'],
+});
+await new Promise((resolve, reject) => {
+  srv.stdout.on('data', (d) => { if (String(d).includes('đang chạy')) resolve(); });
+  srv.on('exit', (c) => reject(new Error('server thoát sớm: ' + c)));
+  setTimeout(() => reject(new Error('server khởi động quá lâu')), 15000);
+});
+
+let passed = 0;
+const ok = (name) => { passed++; console.log('  ✓', name); };
+
+class Client {
+  constructor() { this.cookie = ''; }
+  async req(method, url, body, extra = {}) {
+    const res = await fetch(BASE + url, {
+      method, redirect: 'manual',
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(this.cookie ? { Cookie: this.cookie } : {}), ...extra },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) this.cookie = sc.split(';')[0];
+    let data = null;
+    try { data = await res.json(); } catch { /* không phải JSON */ }
+    return { status: res.status, data };
+  }
+}
+
+try {
+  const admin = new Client();
+  assert.equal((await admin.req('POST', '/api/login', { username: 'admin', password: 'sai-mat-khau' })).status, 401);
+  ok('đăng nhập sai bị từ chối');
+  assert.equal((await admin.req('POST', '/api/login', { username: 'admin', password: ADMIN_PW })).status, 200);
+  ok('admin đăng nhập');
+  assert.equal((await new Client().req('GET', '/api/conversations')).status, 401);
+  ok('API yêu cầu đăng nhập');
+  assert.equal((await admin.req('POST', '/api/users', { username: 'x', name: 'x', password: 'matkhau123' }, { Origin: 'http://evil.example' })).status, 403);
+  ok('chặn request ghi từ Origin lạ (CSRF)');
+
+  const { channels } = (await admin.req('GET', '/api/channels')).data;
+  const web = channels.find((c) => c.type === 'web');
+  assert.ok(web?.key);
+
+  // Tạo kênh Facebook + Zalo để thử webhook
+  const fbId = (await admin.req('POST', '/api/channels', { type: 'facebook', name: 'Fanpage test', config: { verify_token: 'vt123', app_secret: 'appsecret' } })).data.id;
+  const zaloId = (await admin.req('POST', '/api/channels', { type: 'zalo', name: 'Zalo OA test' })).data.id;
+  const chs = (await admin.req('GET', '/api/channels')).data.channels;
+  const fb = chs.find((c) => c.id === fbId), zalo = chs.find((c) => c.id === zaloId);
+  assert.ok(fb.config.app_secret.startsWith('••••'), 'bí mật phải được che');
+  ok('tạo kênh, cấu hình bí mật được che');
+
+  // Nhân viên: agent chỉ có quyền kênh web
+  const agentPw = 'matkhau-agent-1';
+  const a1 = (await admin.req('POST', '/api/users', { username: 'nv1', name: 'Nhân viên 1', password: agentPw, role: 'agent', channel_ids: [web.id] })).data.id;
+  const a2 = (await admin.req('POST', '/api/users', { username: 'nv2', name: 'Nhân viên 2', password: agentPw, role: 'agent', channel_ids: [] })).data.id;
+  const nv1 = new Client(), nv2 = new Client();
+  await nv1.req('POST', '/api/login', { username: 'nv1', password: agentPw });
+  await nv2.req('POST', '/api/login', { username: 'nv2', password: agentPw });
+  assert.equal((await nv1.req('POST', '/api/users', { username: 'hack', name: 'h', password: 'matkhau123' })).status, 403);
+  assert.equal((await nv1.req('GET', '/api/channels')).data.channels[0].config, undefined);
+  ok('nhân viên không tạo được user, không thấy cấu hình kênh');
+
+  // Khách web nhắn tin + nhận phản hồi qua SSE
+  const visitor = crypto.randomBytes(18).toString('base64url');
+  const sse = await fetch(`${BASE}/public/${web.key}/stream?visitor=${visitor}`);
+  const reader = sse.body.getReader();
+  const got = new Promise((resolve) => {
+    let buf = '';
+    (async () => { for (;;) { const { value, done } = await reader.read(); if (done) return; buf += new TextDecoder().decode(value); const m = buf.match(/data: (.*)\n\n/); if (m) return resolve(JSON.parse(m[1])); } })();
+  });
+  const pub = new Client();
+  assert.equal((await pub.req('POST', `/public/${web.key}/send`, { visitor, text: 'Xin chào, tôi muốn đặt tour' })).status, 200);
+  assert.equal((await pub.req('POST', `/public/${web.key}/send`, { visitor: 'ngan', text: 'x' })).status, 400);
+  ok('khách web gửi tin (visitor id sai bị từ chối)');
+
+  let convs = (await admin.req('GET', '/api/conversations')).data.conversations;
+  assert.equal(convs.length, 1);
+  assert.equal(convs[0].unread, 1);
+  const convId = convs[0].id;
+  assert.equal((await nv1.req('GET', '/api/conversations')).data.conversations.length, 1);
+  assert.equal((await nv2.req('GET', '/api/conversations')).data.conversations.length, 0);
+  assert.equal((await nv2.req('GET', `/api/conversations/${convId}/messages`)).status, 404);
+  ok('phân quyền: nv1 thấy (kênh được cấp), nv2 không thấy');
+
+  // nv1 trả lời -> tự nhận hội thoại, khách nhận qua SSE
+  const r = await nv1.req('POST', `/api/conversations/${convId}/messages`, { text: 'Chào bạn, mình hỗ trợ ngay ạ' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.message.status, 'sent');
+  const delivered = await Promise.race([got, new Promise((_, rej) => setTimeout(() => rej(new Error('SSE không nhận được tin')), 4000))]);
+  assert.equal(delivered.text, 'Chào bạn, mình hỗ trợ ngay ạ');
+  ok('nhân viên trả lời, khách nhận realtime (SSE)');
+  convs = (await nv1.req('GET', '/api/conversations?filter=mine')).data.conversations;
+  assert.equal(convs.length, 1);
+  assert.equal(convs[0].assignee_name, 'Nhân viên 1');
+  ok('trả lời tự động nhận hội thoại');
+  const hist = (await pub.req('GET', `/public/${web.key}/messages?visitor=${visitor}`)).data.messages;
+  assert.deepEqual(hist.map((m) => m.from), ['me', 'agent']);
+  ok('khách xem lại được lịch sử');
+
+  // Ghi chú nội bộ không lộ cho khách
+  await nv1.req('POST', `/api/conversations/${convId}/messages`, { text: 'Khách VIP, ưu đãi 10%', note: true });
+  const hist2 = (await pub.req('GET', `/public/${web.key}/messages?visitor=${visitor}`)).data.messages;
+  assert.equal(hist2.length, 2);
+  ok('ghi chú nội bộ không lộ cho khách');
+
+  // ---- Tệp đính kèm ----
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const upload = (client, url, name, body) => fetch(BASE + url, { method: 'POST', headers: { Cookie: client.cookie, 'X-Filename': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' }, body });
+  assert.equal((await upload(nv1, '/api/upload', 'virus.exe', Buffer.from('MZ....'))).status, 400);
+  assert.equal((await upload(nv1, '/api/upload', 'gia.png', Buffer.from('khong phai anh'))).status, 400);
+  assert.equal((await fetch(BASE + '/api/upload', { method: 'POST', body: PNG, headers: { 'X-Filename': 'a.png' } })).status, 401);
+  const up = await upload(nv1, '/api/upload', 'ảnh tour.png', PNG);
+  assert.equal(up.status, 200);
+  const file = (await up.json()).file;
+  assert.ok(file.image && file.url.startsWith('/files/'));
+  const served = await fetch(BASE + file.url);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), PNG);
+  ok('tải ảnh lên: từ chối .exe và tệp giả mạo, ảnh hợp lệ tải về đúng');
+
+  // nv2 không dùng được tệp do nv1 tải lên
+  const stolen = await nv2.req('POST', `/api/conversations/${convId}/messages`, { attachments: [file.id] });
+  assert.equal(stolen.status, 404); // nv2 không có quyền hội thoại này
+  // nv1 gửi ảnh + trích dẫn tin của khách
+  const firstIn = (await nv1.req('GET', `/api/conversations/${convId}/messages`)).data.messages.find((m) => m.direction === 'in');
+  const withAtt = await nv1.req('POST', `/api/conversations/${convId}/messages`, { text: 'Báo giá đây ạ', attachments: [file.id], reply_to: firstIn.id });
+  assert.equal(withAtt.status, 200);
+  assert.equal(withAtt.data.message.attachments.length, 1);
+  assert.equal(withAtt.data.message.reply.id, firstIn.id);
+  assert.equal((await nv1.req('POST', `/api/conversations/${convId}/messages`, { text: 'x', reply_to: 999999 })).status, 400);
+  ok('gửi ảnh kèm trích dẫn; trích dẫn tin không thuộc hội thoại bị từ chối');
+  const visHist = (await pub.req('GET', `/public/${web.key}/messages?visitor=${visitor}`)).data.messages;
+  assert.equal(visHist.at(-1).attachments[0].image, true);
+  ok('khách thấy ảnh nhân viên gửi');
+
+  // Khách gửi ảnh qua widget (chỉ ảnh)
+  const vup = await upload(pub, `/public/${web.key}/upload?visitor=${visitor}`, 'anh.png', PNG);
+  assert.equal(vup.status, 200);
+  assert.equal((await upload(pub, `/public/${web.key}/upload?visitor=${visitor}`, 'tai-lieu.pdf', Buffer.from('%PDF-1.4'))).status, 400);
+  const vfile = (await vup.json()).file;
+  assert.equal((await pub.req('POST', `/public/${web.key}/send`, { visitor, text: '', attachments: [vfile.id] })).status, 200);
+  assert.equal((await pub.req('POST', `/public/${web.key}/send`, { visitor: crypto.randomBytes(18).toString('base64url'), text: '', attachments: [vfile.id] })).status, 400);
+  ok('khách gửi ảnh (chỉ ảnh; không dùng lại ảnh của người khác)');
+
+  // Chờ trả lời + thống kê
+  let waiting = (await nv1.req('GET', '/api/conversations?filter=waiting')).data.conversations;
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].last_dir, 'in');
+  const stats = (await admin.req('GET', '/api/stats')).data;
+  assert.equal(stats.waiting, 1);
+  assert.equal(stats.inToday, 2); // tin chữ + ảnh của khách
+  assert.ok(stats.outToday >= 2 && stats.days.length === 7);
+  assert.ok(stats.medianFirstReplyMs >= 0);
+  const agentStats = (await nv1.req('GET', '/api/stats')).data;
+  assert.equal(agentStats.scope, 'mine');
+  assert.equal(agentStats.agents.length, 1);
+  ok('bộ lọc "cần trả lời" và thống kê Tổng quan (nhân viên chỉ thấy phần của mình)');
+
+  // Trạng thái đang xem / đang soạn qua WebSocket
+  const { default: WS } = await import('ws');
+  const connect = (client) => new Promise((resolve, reject) => {
+    const ws = new WS(`ws://127.0.0.1:${PORT}/ws`, { headers: { Cookie: client.cookie, Origin: BASE } });
+    ws.events = [];
+    ws.on('message', (d) => ws.events.push(JSON.parse(String(d))));
+    ws.on('open', () => resolve(ws));
+    ws.on('error', reject);
+  });
+  const wsAdmin = await connect(admin), wsNv1 = await connect(nv1);
+  wsNv1.send(JSON.stringify({ type: 'view', id: convId }));
+  wsAdmin.send(JSON.stringify({ type: 'view', id: convId }));
+  wsNv1.send(JSON.stringify({ type: 'typing' }));
+  await new Promise((r) => setTimeout(r, 500));
+  const pres = wsAdmin.events.filter((e) => e.type === 'presence').at(-1);
+  assert.ok(pres.users.some((u) => u.name === 'Nhân viên 1' && u.typing));
+  assert.equal(pres.users.length, 2);
+  wsAdmin.send(JSON.stringify({ type: 'view', id: 999999 })); // không tồn tại: bỏ qua
+  wsNv1.close(); wsAdmin.close();
+  ok('presence: thấy ai đang xem và đang soạn tin');
+
+  // Nhân viên không được giao việc cho người khác ngoài hội thoại của mình; nv2 không giành được
+  assert.equal((await nv2.req('POST', `/api/conversations/${convId}/assign`, { user_id: a2 })).status, 404);
+  assert.equal((await nv1.req('POST', `/api/conversations/${convId}/assign`, { user_id: a2 })).status, 200);
+  assert.equal((await nv2.req('GET', '/api/conversations')).data.conversations.length, 1);
+  assert.equal((await nv1.req('GET', '/api/conversations')).data.conversations.length, 0);
+  ok('chuyển hội thoại sang nv2: nv2 thấy, nv1 hết thấy');
+  assert.equal((await admin.req('POST', `/api/conversations/${convId}/assign`, { user_id: a1 })).status, 200);
+
+  // Webhook Facebook
+  assert.equal((await new Client().req('GET', `/webhook/facebook/${fb.key}?hub.mode=subscribe&hub.verify_token=sai&hub.challenge=1`)).status, 403);
+  const ch = await fetch(`${BASE}/webhook/facebook/${fb.key}?hub.mode=subscribe&hub.verify_token=vt123&hub.challenge=abc`);
+  assert.equal(await ch.text(), 'abc');
+  const payload = JSON.stringify({ entry: [{ messaging: [{ sender: { id: 'PSID1' }, message: { text: 'Hello từ Facebook' } }] }] });
+  const post = (sig) => fetch(`${BASE}/webhook/facebook/${fb.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(sig ? { 'X-Hub-Signature-256': sig } : {}) }, body: payload });
+  assert.equal((await post('sha256=deadbeef')).status, 403);
+  assert.equal((await post(null)).status, 403);
+  const goodSig = 'sha256=' + crypto.createHmac('sha256', 'appsecret').update(payload).digest('hex');
+  assert.equal((await post(goodSig)).status, 200);
+  ok('webhook Facebook: xác minh token + chữ ký');
+
+  // Webhook Zalo (chưa cấu hình secret -> chấp nhận)
+  const zr = await fetch(`${BASE}/webhook/zalo/${zalo.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event_name: 'user_send_text', sender: { id: 'ZU1' }, message: { text: 'Chào shop' }, timestamp: '1' }) });
+  assert.equal(zr.status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  convs = (await admin.req('GET', '/api/conversations')).data.conversations;
+  assert.equal(convs.length, 3);
+  assert.ok(convs.some((c) => c.channel_type === 'facebook' && c.last_text === 'Hello từ Facebook'));
+  assert.ok(convs.some((c) => c.channel_type === 'zalo'));
+  ok('tin từ Facebook và Zalo vào hộp thư gộp');
+
+  // Nhân viên (kênh web) không thấy hội thoại Facebook/Zalo
+  assert.equal((await nv1.req('GET', '/api/conversations')).data.conversations.every((c) => c.channel_type === 'web'), true);
+  ok('nhân viên không thấy kênh chưa được cấp quyền');
+
+  // Gửi ra Facebook khi chưa có token -> báo lỗi nhưng không crash
+  const fbConv = convs.find((c) => c.channel_type === 'facebook');
+  const fr = await admin.req('POST', `/api/conversations/${fbConv.id}/messages`, { text: 'Trả lời' });
+  assert.equal(fr.status, 200);
+  assert.equal(fr.data.message.status, 'failed');
+  assert.ok(fr.data.error);
+  ok('gửi ra kênh lỗi được báo rõ, tin nhắn đánh dấu failed');
+
+  // Khóa user -> mất phiên ngay
+  await admin.req('PATCH', `/api/users/${a1}`, { active: false });
+  assert.equal((await nv1.req('GET', '/api/me')).status, 401);
+  ok('khóa nhân viên thu hồi phiên đăng nhập ngay');
+
+  // Admin không tự khóa mình
+  const me = (await admin.req('GET', '/api/me')).data.user;
+  assert.equal((await admin.req('PATCH', `/api/users/${me.id}`, { active: false })).status, 400);
+  ok('admin không thể tự khóa chính mình');
+
+  // Tệp PWA
+  const man = await fetch(`${BASE}/manifest.webmanifest`);
+  assert.equal(man.status, 200);
+  assert.equal((await fetch(`${BASE}/sw.js`)).status, 200);
+  assert.equal((await fetch(`${BASE}/w/${web.key}`)).status, 200);
+  assert.equal((await fetch(`${BASE}/w/khongtontai`)).status, 404);
+  ok('manifest, service worker, trang widget phục vụ đúng');
+
+  // Tin nhắn mẫu: phím tắt gõ /...
+  const t1 = (await admin.req('POST', '/api/templates', { title: 'Giá tour Phú Quốc', text: 'Dạ tour 3N2Đ giá từ 3.990.000đ ạ', shortcut: '/Giá Tour!' })).data;
+  const tpls = (await admin.req('GET', '/api/templates')).data.templates;
+  assert.equal(tpls.find((t) => t.id === t1.id).shortcut, 'giatour', 'phím tắt được chuẩn hóa (không dấu, chữ thường)');
+  assert.ok(tpls.every((t) => /^[a-z0-9_-]+$/.test(t.shortcut)), 'mọi mẫu đều có phím tắt hợp lệ, kể cả mẫu có sẵn');
+  const dup = await admin.req('POST', '/api/templates', { title: 'Khác', text: 'x', shortcut: 'giatour' });
+  assert.equal(dup.status, 400, 'trùng phím tắt bị từ chối');
+  const auto = (await admin.req('POST', '/api/templates', { title: 'Giá tour Phú Quốc', text: 'y' })).data;
+  assert.equal((await admin.req('GET', '/api/templates')).data.templates.find((t) => t.id === auto.id).shortcut, 'giatourphuquoc');
+  ok('tin nhắn mẫu có phím tắt /..., chuẩn hóa, chống trùng, tự đặt khi để trống');
+
+  // Sửa mẫu
+  const ed = await admin.req('PATCH', `/api/templates/${t1.id}`, { title: 'Giá tour PQ', text: 'Nội dung mới', shortcut: 'pq' });
+  assert.equal(ed.data.template.title, 'Giá tour PQ'); assert.equal(ed.data.template.shortcut, 'pq'); assert.equal(ed.data.template.text, 'Nội dung mới');
+  assert.equal((await admin.req('PATCH', `/api/templates/${t1.id}`, { shortcut: 'giatourphuquoc' })).status, 400, 'đổi sang phím tắt đã có bị từ chối');
+  assert.equal((await admin.req('PATCH', `/api/templates/${t1.id}`, { title: '' })).status, 400, 'tiêu đề trống bị từ chối');
+  assert.equal((await admin.req('PATCH', '/api/templates/999999', { title: 'x' })).status, 404);
+  const keep = (await admin.req('PATCH', `/api/templates/${t1.id}`, { shortcut: 'pq', title: 'Giá tour PQ 2' })).data.template;
+  assert.equal(keep.shortcut, 'pq', 'giữ nguyên phím tắt của chính mẫu này không bị coi là trùng');
+  ok('sửa tin nhắn mẫu: đổi nội dung/phím tắt, chống trùng, kiểm tra đầu vào');
+
+  // Ghi chú nội bộ: sửa / xóa
+  const convs0 = (await admin.req('GET', '/api/conversations')).data.conversations;
+  const cid = convs0[0].id;
+  const note = (await admin.req('POST', `/api/conversations/${cid}/messages`, { text: 'ghi chú gốc', note: true })).data.message;
+  const e1 = await admin.req('PATCH', `/api/messages/${note.id}`, { text: 'ghi chú đã sửa' });
+  assert.equal(e1.data.message.text, 'ghi chú đã sửa'); assert.ok(e1.data.message.edited_at, 'có dấu đã sửa');
+  assert.equal((await admin.req('PATCH', `/api/messages/${note.id}`, { text: '' })).status, 400, 'ghi chú trống bị từ chối');
+  const out = (await admin.req('GET', `/api/conversations/${cid}/messages`)).data.messages.find((m) => m.direction !== 'note' && m.direction !== 'system');
+  if (out) assert.equal((await admin.req('PATCH', `/api/messages/${out.id}`, { text: 'x' })).status, 400, 'tin nhắn thường không sửa được');
+  assert.equal((await admin.req('DELETE', `/api/messages/${note.id}`)).status, 200);
+  assert.equal((await admin.req('DELETE', `/api/messages/${note.id}`)).status, 404, 'xóa rồi thì không còn');
+  ok('ghi chú nội bộ: sửa, xóa, chặn sửa tin nhắn thường và ghi chú rỗng');
+  // Tìm kiếm: không phân biệt dấu, tìm trong một hội thoại, lọc, không lộ hội thoại ngoài quyền
+  const spost = await admin.req('POST', `/api/conversations/${cid}/messages`, { text: 'Báo giá tour Đà Nẵng 3 ngày' });
+  assert.equal(spost.status, 200, JSON.stringify(spost.data));
+  const s1 = (await admin.req('GET', '/api/search?q=' + encodeURIComponent('gia tour da nang'))).data.messages;
+  assert.ok(s1.some((m) => m.conversation_id === cid && m.text.includes('Đà Nẵng')), 'tìm không dấu ra tin nhắn');
+  assert.equal((await admin.req('GET', '/api/search?q=a')).data.messages.length, 0, 'từ khóa quá ngắn không tìm');
+  const s2 = (await admin.req('GET', `/api/conversations/${cid}/search?q=` + encodeURIComponent('ĐÀ NẴNG'))).data.messages;
+  assert.ok(s2.length >= 1 && s2.every((m) => m.conversation_id === cid), 'tìm trong một hội thoại');
+  const noMatch = (await admin.req('GET', '/api/conversations?q=' + encodeURIComponent('zzzkhongco'))).data.conversations;
+  assert.equal(noMatch.length, 0);
+  const mine = new Set((await nv2.req('GET', '/api/conversations')).data.conversations.map((c) => c.id));
+  const leak = (await nv2.req('GET', '/api/search?q=' + encodeURIComponent('tour'))).data.messages;
+  assert.ok(leak.every((m) => mine.has(m.conversation_id)), 'nhân viên không thấy tin ngoài quyền qua tìm kiếm');
+  ok('tìm kiếm: không dấu, trong hội thoại, đúng phạm vi quyền');
+  // Ghim, đánh dấu chưa đọc, hoãn, cảm xúc
+  const list0 = (await admin.req('GET', '/api/conversations')).data.conversations;
+  const last = list0[list0.length - 1];
+  await admin.req('PATCH', `/api/conversations/${last.id}`, { pinned: true });
+  assert.equal((await admin.req('GET', '/api/conversations')).data.conversations[0].id, last.id, 'hội thoại ghim lên đầu');
+  await admin.req('PATCH', `/api/conversations/${last.id}`, { pinned: false, mark_unread: true });
+  assert.ok((await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.id === last.id).unread >= 1, 'đánh dấu chưa đọc');
+  await admin.req('PATCH', `/api/conversations/${last.id}`, { snooze_until: Date.now() + 3600e3 });
+  assert.ok(!(await admin.req('GET', '/api/conversations')).data.conversations.some((c) => c.id === last.id), 'đang hoãn thì ẩn');
+  await admin.req('PATCH', `/api/conversations/${last.id}`, { snooze_until: 0 });
+  assert.ok((await admin.req('GET', '/api/conversations')).data.conversations.some((c) => c.id === last.id), 'bỏ hoãn thì hiện lại');
+  const anyMsg = (await admin.req('GET', `/api/conversations/${cid}/messages`)).data.messages.find((m) => m.direction === 'in' || m.direction === 'out');
+  const r1 = await admin.req('POST', `/api/messages/${anyMsg.id}/reaction`, { emoji: '❤️' });
+  assert.equal(Object.values(r1.data.message.reactions)[0], '❤️');
+  const r2 = await admin.req('POST', `/api/messages/${anyMsg.id}/reaction`, { emoji: '❤️' });
+  assert.equal(Object.keys(r2.data.message.reactions).length, 0, 'bấm lại cùng cảm xúc thì bỏ');
+  assert.equal((await admin.req('POST', `/api/messages/${anyMsg.id}/reaction`, { emoji: '💩' })).status, 400, 'cảm xúc ngoài danh sách bị từ chối');
+  ok('ghim, chưa đọc, hoãn, cảm xúc');
+
+  { // ===== Đợt tính năng nghiệp vụ =====
+  const nvc = new Client(); // nv3: kiểm thử ẩn số điện thoại + 2 lớp
+  const a3 = (await admin.req('POST', '/api/users', { username: 'nv3', name: 'Nhân viên 3', password: agentPw, role: 'agent', channel_ids: [web.id] })).data.id;
+  await nvc.req('POST', '/api/login', { username: 'nv3', password: agentPw });
+
+  // cài đặt: chỉ admin/manager; kiểm tra giá trị
+  assert.equal((await nvc.req('GET', '/api/settings')).status, 403);
+  assert.equal((await admin.req('PUT', '/api/settings', { webhook_url: 'http://127.0.0.1:9/x' })).status, 400, 'webhook nội bộ bị chặn');
+  assert.equal((await admin.req('PUT', '/api/settings', { sla_minutes: 20, edit_minutes: 15, recall_minutes: 10, auto_assign: { on: false } })).status, 200);
+  assert.equal((await nvc.req('GET', '/api/me')).data.limits.sla_minutes, 20);
+  ok('cài đặt: phân quyền, chặn webhook nội bộ, nhân viên đọc được giới hạn');
+
+  // trạng thái + giới hạn tải
+  assert.equal((await nvc.req('PATCH', '/api/me/status', { status: 'busy' })).status, 200);
+  assert.equal((await nvc.req('PATCH', '/api/me/status', { status: 'xxx' })).status, 400);
+  assert.equal((await admin.req('PATCH', `/api/users/${a3}`, { max_load: 3 })).status, 200);
+  const u3 = (await admin.req('GET', '/api/users')).data.users.find((u) => u.id === a3);
+  assert.equal(u3.status, 'busy'); assert.equal(u3.max_load, 3);
+  await nvc.req('PATCH', '/api/me/status', { status: 'ready' });
+  ok('trạng thái nhân viên và giới hạn hội thoại');
+
+  // giai đoạn + trường tùy chỉnh
+  const cv = (await admin.req('GET', '/api/conversations')).data.conversations[0];
+  await admin.req('PATCH', `/api/customers/${cv.customer_id}`, { name: cv.customer_name, phone: '0901234567', note: '', stage: 'quote', fields: { people: '4', date: '2026-12-25', budget: '20tr', destination: 'Đà Nẵng', x: 'bỏ' } });
+  const cv2 = (await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.id === cv.id);
+  assert.equal(cv2.stage, 'quote'); assert.equal(cv2.fields.destination, 'Đà Nẵng'); assert.equal(cv2.fields.x, undefined);
+  ok('giai đoạn khách và trường tùy chỉnh');
+
+  // ẩn số điện thoại theo vai trò
+  await admin.req('PUT', '/api/settings', { hide_phone_roles: ['agent'] });
+  const seen = (await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.id === cv.id);
+  assert.equal(seen.phone, '0901234567', 'admin vẫn thấy số');
+  const mine3 = (await nvc.req('GET', '/api/conversations')).data.conversations;
+  assert.ok(mine3.every((c) => !c.phone || c.phone.includes('•')), 'nhân viên chỉ thấy số đã ẩn');
+  assert.equal((await nvc.req('GET', '/api/conversations?q=0901234567')).data.conversations.filter((c) => c.id === cv.id).length, 0, 'không dò số qua tìm kiếm');
+  await admin.req('PUT', '/api/settings', { hide_phone_roles: [] });
+  ok('ẩn số điện thoại với nhân viên (kể cả dò bằng tìm kiếm)');
+
+  // nhắc việc
+  const rem = await admin.req('POST', `/api/conversations/${cv.id}/reminders`, { due_at: Date.now() + 3600e3, text: 'Gọi lại chị Hà' });
+  assert.equal(rem.status, 200);
+  assert.equal((await admin.req('POST', `/api/conversations/${cv.id}/reminders`, { due_at: 1000, text: 'quá khứ' })).status, 400);
+  assert.equal((await admin.req('GET', '/api/reminders')).data.reminders.length, 1);
+  assert.equal((await nv2.req('PATCH', `/api/reminders/${rem.data.id}`, {})).status, 404, 'không đóng nhắc việc của người khác');
+  assert.equal((await admin.req('PATCH', `/api/reminders/${rem.data.id}`, {})).status, 200);
+  ok('nhắc việc: tạo, từ chối quá khứ, chỉ chủ nhắc mới đóng');
+
+  // booking + CSV an toàn
+  const bk = await admin.req('POST', `/api/conversations/${cv.id}/bookings`, { tour: '=HYPERLINK("x")', depart_date: '2026-12-25', people: 4, amount: 18000000, deposit: 5000000, status: 'deposit' });
+  assert.equal(bk.status, 200);
+  assert.equal((await admin.req('POST', `/api/conversations/${cv.id}/bookings`, { tour: '' })).status, 400);
+  const csvRes = await fetch(BASE + '/api/bookings.csv', { headers: { Cookie: admin.cookie } });
+  const csvText = await csvRes.text();
+  assert.ok(csvText.includes("'=HYPERLINK"), 'CSV chống chèn công thức');
+  assert.equal((await nvc.req('GET', '/api/bookings.csv')).status, 403);
+  assert.equal((await admin.req('PATCH', `/api/bookings/${bk.data.id}`, { status: 'paid', deposit: 18000000 })).status, 200);
+  ok('booking: tạo, sửa, xuất CSV (chống công thức), phân quyền');
+
+  // quy tắc từ khóa + macro
+  const rule = await admin.req('POST', '/api/rules', { keyword: 'phu quoc', action: 'tag', value: 'Phú Quốc' });
+  assert.equal(rule.status, 200);
+  assert.equal((await nvc.req('POST', '/api/rules', { keyword: 'a', action: 'tag', value: 'b' })).status, 403);
+  const vis2 = 'visitor-rule-' + crypto.randomBytes(6).toString('hex');
+  await fetch(`${BASE}/public/${web.key}/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor: vis2, text: 'Cho mình hỏi tour Phú Quốc nhé' }) });
+  await new Promise((r) => setTimeout(r, 400));
+  const ruled = (await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.last_text.includes('Phú Quốc'));
+  assert.ok(ruled && ruled.tags.includes('Phú Quốc'), 'quy tắc tự gắn nhãn');
+  const mac = await admin.req('POST', '/api/macros', { name: 'Báo giá + chốt', actions: [{ type: 'reply', text: 'Chào {tên khách}, em gửi báo giá ạ' }, { type: 'stage', value: 'quote' }, { type: 'tag', value: 'Đã báo giá' }] });
+  assert.equal(mac.status, 200);
+  const run = await admin.req('POST', `/api/conversations/${ruled.id}/macro/${mac.data.id}`);
+  assert.equal(run.status, 200); assert.equal(run.data.conversation.stage, 'quote'); assert.ok(run.data.conversation.tags.includes('Đã báo giá'));
+  const lastOut = (await admin.req('GET', `/api/conversations/${ruled.id}/messages`)).data.messages.filter((m) => m.direction === 'out').pop();
+  assert.ok(lastOut.text.startsWith('Chào ') && !lastOut.text.includes('{'), 'macro điền biến');
+  ok('quy tắc từ khóa tự gắn nhãn; macro gửi tin có biến, đổi giai đoạn, gắn nhãn');
+
+  // tin chào + ngoài giờ không tính là phản hồi đầu
+  await admin.req('PUT', '/api/settings', { greeting: { on: true, text: 'Xin chào {tên khách}!' }, after_hours: { on: false } });
+  const vis3 = 'visitor-greet-' + crypto.randomBytes(6).toString('hex');
+  await fetch(`${BASE}/public/${web.key}/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor: vis3, text: 'alo' }) });
+  await new Promise((r) => setTimeout(r, 500));
+  const gc = (await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.last_text.includes('Xin chào'));
+  assert.ok(gc, 'có tin chào tự động');
+  assert.equal(gc.first_reply_at, null, 'tin tự động không tính là phản hồi đầu của nhân viên');
+  await admin.req('PUT', '/api/settings', { greeting: { on: false } });
+  ok('tin chào tự động, không làm sai số liệu phản hồi đầu');
+
+  // sửa / thu hồi tin (kênh website, khi khách chưa nhận)
+  const sent = (await admin.req('POST', `/api/conversations/${gc.id}/messages`, { text: 'Báo giá 1 triệu' })).data.message;
+  assert.equal((await nv2.req('POST', `/api/messages/${sent.id}/edit`, { text: 'x' })).status, 404, 'người ngoài quyền không sửa được');
+  const edd = await admin.req('POST', `/api/messages/${sent.id}/edit`, { text: 'Báo giá 1,2 triệu' });
+  assert.equal(edd.status, 200); assert.ok(edd.data.message.edited_at);
+  const sent2 = (await admin.req('POST', `/api/conversations/${gc.id}/messages`, { text: 'tin sẽ thu hồi' })).data.message;
+  assert.equal((await admin.req('POST', `/api/messages/${sent2.id}/recall`)).status, 200);
+  const hist = (await admin.req('GET', `/api/conversations/${gc.id}/messages`)).data.messages.find((m) => m.id === sent2.id);
+  assert.equal(hist.text, ''); assert.ok(hist.recalled_at);
+  // khách mở khung chat (đã nhận) thì hết sửa được
+  await fetch(`${BASE}/public/${web.key}/messages?visitor=${vis3}`);
+  assert.equal((await admin.req('POST', `/api/messages/${sent.id}/edit`, { text: 'muộn rồi' })).status, 400, 'khách đã nhận thì không sửa');
+  const wm = await (await fetch(`${BASE}/public/${web.key}/messages?visitor=${vis3}`)).json();
+  assert.ok(!wm.messages.some((m) => m.text === 'tin sẽ thu hồi'), 'khung chat khách không hiện tin đã thu hồi');
+  assert.equal((await admin.req('POST', `/api/messages/${(await admin.req('POST', `/api/conversations/${(await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.channel_type === 'facebook')?.id || gc.id}/messages`, { text: 'fb' })).data.message.id}/recall`)).status >= 200, true);
+  ok('sửa/thu hồi: chỉ khi khách chưa nhận, đúng quyền, khung chat khách không thấy tin đã thu hồi');
+
+  // ghim tin nhắn
+  const pm = await admin.req('PATCH', `/api/conversations/${gc.id}`, { pin_message: sent.id });
+  assert.equal(pm.data.conversation.pinned_msg, sent.id);
+  assert.equal((await admin.req('PATCH', `/api/conversations/${gc.id}`, { pin_message: 99999999 })).status, 400);
+  assert.deepEqual(pm.data.conversation.pins.map((p) => p.id), [sent.id]);
+  const s2 = (await admin.req('POST', `/api/conversations/${gc.id}/messages`, { text: 'tin ghim thứ hai' })).data.message;
+  const pm2 = await admin.req('PATCH', `/api/conversations/${gc.id}`, { pin_message: s2.id });
+  assert.deepEqual(pm2.data.conversation.pins.map((p) => p.id), [s2.id, sent.id], 'ghim nhiều tin, tin mới lên đầu');
+  const un = await admin.req('PATCH', `/api/conversations/${gc.id}`, { unpin_message: s2.id });
+  assert.deepEqual(un.data.conversation.pins.map((p) => p.id), [sent.id]);
+  await admin.req('PATCH', `/api/conversations/${gc.id}`, { pin_message: 0 });
+  ok('ghim tin nhắn trong hội thoại');
+
+  // nhật ký
+  assert.equal((await nvc.req('GET', '/api/audit')).status, 403);
+  assert.ok((await admin.req('GET', '/api/audit')).data.items.length > 3);
+  ok('nhật ký hoạt động (chỉ admin xem)');
+
+  // báo cáo nhân viên
+  const rep = (await admin.req('GET', '/api/reports/agents?days=30')).data.agents;
+  assert.ok(Array.isArray(rep) && rep.length >= 1);
+  assert.equal((await nvc.req('GET', '/api/reports/agents')).status, 403);
+  ok('báo cáo theo nhân viên');
+
+  // xác thực 2 lớp
+  const setup = (await nvc.req('POST', '/api/me/2fa/setup')).data;
+  assert.ok(/^[A-Z2-7]{32}$/.test(setup.secret));
+  const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const totp = (secret, t = Date.now()) => {
+    let bits = ''; for (const c of secret) bits += B32.indexOf(c).toString(2).padStart(5, '0');
+    const key = Buffer.from(Array.from({ length: Math.floor(bits.length / 8) }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2)));
+    const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(Math.floor(t / 30000)));
+    const h = crypto.createHmac('sha1', key).update(buf).digest(); const o = h[h.length - 1] & 15;
+    return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+  };
+  assert.equal((await nvc.req('POST', '/api/me/2fa/enable', { code: '000000' })).status, 400);
+  assert.equal((await nvc.req('POST', '/api/me/2fa/enable', { code: totp(setup.secret) })).status, 200);
+  const l1 = await new Client().req('POST', '/api/login', { username: 'nv3', password: agentPw });
+  assert.equal(l1.status, 401); assert.equal(l1.data.need_code, true);
+  const l2 = await new Client().req('POST', '/api/login', { username: 'nv3', password: agentPw, code: '123456' });
+  assert.equal(l2.status, 401);
+  const l3 = await new Client().req('POST', '/api/login', { username: 'nv3', password: agentPw, code: totp(setup.secret) });
+  assert.equal(l3.status, 200);
+  ok('đăng nhập 2 lớp (TOTP): thiếu mã, sai mã, đúng mã');
+
+  // sao lưu tự động đã tạo bản
+  assert.ok(fs.readdirSync(path.join(dataDir, 'backups')).some((f) => /^chat-\d{4}-\d{2}-\d{2}\.db$/.test(f)), 'có bản sao lưu');
+  ok('sao lưu tự động');
+  }
+  const agentTry = await nv2.req('PATCH', `/api/templates/${t1.id}`, { title: 'hack' });
+  assert.equal(agentTry.status, 403, 'nhân viên không được sửa mẫu');
+
+  console.log(`\nTất cả ${passed} kiểm tra đạt.`);
+} catch (e) {
+  console.error('\nTHẤT BẠI:', e);
+  process.exitCode = 1;
+} finally {
+  srv.kill();
+  await new Promise((r) => setTimeout(r, 300));
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}

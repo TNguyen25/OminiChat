@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Chat với chúng tôi</title>
+  <meta name="theme-color" content="#0068ff">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/widget.css">
+</head>
+<body>
+  <header><div class="logo" data-icon="message-circle"></div><div><b id="title">Chat với chúng tôi</b><small>Thường trả lời trong vài phút</small></div></header>
+  <main id="msgs"><div class="hello">Xin chào! Hãy nhập câu hỏi, chúng tôi sẽ phản hồi sớm nhất.</div></main>
+  <form id="form">
+    <button type="button" id="attach" class="ghost" aria-label="Gửi ảnh" data-icon="paperclip"></button>
+    <input type="file" id="file" name="file" accept="image/*" hidden>
+    <textarea id="ta" name="message" autocomplete="off" rows="1" placeholder="Nhập tin nhắn…" maxlength="2000"></textarea>
+    <button type="submit" aria-label="Gửi" data-icon="send"></button>
+  </form>
+  <script src="/icon-set.js"></script>
+  <script src="/widget.js"></script>
+</body>
+</html>

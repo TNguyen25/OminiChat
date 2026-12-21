@@ -1,0 +1,16 @@
+# Dữ liệu chạy thật và bí mật — KHÔNG commit
+data/
+*.db
+*.db-shm
+*.db-wal
+vapid.json
+admin-credentials.txt
+.env
+.env.*
+
+# Phụ thuộc và rác
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+.claude/

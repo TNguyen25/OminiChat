@@ -1,0 +1,16 @@
+/* Thang bo góc DUY NHẤT của toàn app (app nhân viên + khung chat khách), theo bo góc Windows 11 (8px khối lớn, 4px điều khiển).
+   Chỉ dùng các biến này, không viết số px trực tiếp (ratchet scripts/check-radius.js chặn).
+   --r-xs  chi tiết nhỏ: thanh biểu đồ, góc đuôi bong bóng chat, trích dẫn
+   --r-s   điều khiển: nút, ô nhập, dropdown, lựa chọn trong danh sách
+   --r-m   khối nội dung: thẻ/nhóm, bong bóng chat, ảnh, menu, bảng trượt, hộp đăng nhập
+   --r-full viên thuốc: nhãn, chip, huy hiệu, công tắc; hình tròn dùng 50% */
+:root { --r-xs: 4px; --r-s: 4px; --r-m: 8px; --r-full: 999px; } /* theo Windows 11: 8px cho cửa sổ/thẻ/menu, 4px cho điều khiển */
+
+/* Màu nền chỉ có HAI tầng (định nghĩa trong app.css, có bản sáng/tối):
+   --bg     nền canvas: vùng tin nhắn, bảng thông tin bên phải, các trang Tổng quan/Cài đặt
+   --panel  mặt thẻ/thanh nằm trên canvas: tiêu đề chat, ô soạn, danh sách, nhóm dòng, menu
+   Không tạo thêm màu nền riêng cho từng khu vực. */
+
+/* Chiều cao thanh tiêu đề: tiêu đề chat và thanh tiêu đề bảng bên phải/trang con luôn bằng nhau */
+:root { --head-h: 64px; }
+@media (max-width: 760px) { :root { --head-h: 56px; } }
