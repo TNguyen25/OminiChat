@@ -109,8 +109,9 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
     if (Array.isArray(b.hide_phone_roles)) core.setSetting('hide_phone_roles', b.hide_phone_roles.filter((r) => ['manager', 'agent'].includes(r)));
     const now2 = core.getSettings(), L = { auto_assign: 'Tự chia hội thoại', greeting: 'Tin chào', after_hours: 'Tin ngoài giờ', sla_minutes: 'Cảnh báo chờ quá (phút)', edit_minutes: 'Cho sửa tin (phút)', recall_minutes: 'Cho thu hồi tin (phút)', webhook_url: 'Webhook', hide_phone_roles: 'Ẩn số điện thoại với' };
+    const hideUrl = (u) => { try { return u ? new URL(u).origin + '/…' : '(trống)'; } catch { return '(đã đặt)'; } }; // địa chỉ webhook có thể chứa khóa bí mật: nhật ký chỉ ghi tên miền
     const show = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? `${v.on ? 'Bật' : 'Tắt'}${v.start ? ` (${v.start}–${v.end})` : ''}${v.text ? ' · ' + v.text : ''}` : Array.isArray(v) ? v.join(', ') || '(không)' : v === '' ? '(trống)' : v);
-    core.audit(req.user.id, 'settings', Object.keys(b).map((k) => L[k] || k).join(', '), Object.keys(L).filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(now2[k])).map((k) => ({ label: L[k], from: show(cur[k]), to: show(now2[k]) })));
+    core.audit(req.user.id, 'settings', Object.keys(b).map((k) => L[k] || k).join(', '), Object.keys(L).filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(now2[k])).map((k) => ({ label: L[k], from: k === 'webhook_url' ? hideUrl(cur[k]) : show(cur[k]), to: k === 'webhook_url' ? hideUrl(now2[k]) : show(now2[k]) })));
     res.json({ settings: core.getSettings() });
   });
 
