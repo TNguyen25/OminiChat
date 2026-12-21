@@ -68,8 +68,11 @@ export function getSettings() {
 export function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
 }
-export function audit(userId, action, detail = '') {
-  db.prepare('INSERT INTO audit (at, user_id, action, detail) VALUES (?,?,?,?)').run(Date.now(), userId, action, String(detail).slice(0, 300));
+/** Ghi nhật ký. changes = [{ label, from, to }] để bấm vào xem "sửa gì: từ gì → thành gì"; convId để nhảy tới hội thoại. */
+const short = (v) => String(v ?? '').slice(0, 300);
+export function audit(userId, action, detail = '', changes = [], convId = 0) {
+  const ch = changes.filter((c) => short(c.from) !== short(c.to)).slice(0, 20).map((c) => ({ label: c.label, from: short(c.from), to: short(c.to) }));
+  db.prepare('INSERT INTO audit (at, user_id, action, detail, changes, conv_id) VALUES (?,?,?,?,?,?)').run(Date.now(), userId, action, String(detail).slice(0, 300), JSON.stringify(ch), convId || 0);
 }
 export const phoneHidden = (user) => getSettings().hide_phone_roles.includes(user.role);
 export function maskPhone(p) {

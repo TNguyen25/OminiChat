@@ -439,6 +439,16 @@ try {
   // nhật ký
   assert.equal((await nvc.req('GET', '/api/audit')).status, 403);
   assert.ok((await admin.req('GET', '/api/audit')).data.items.length > 3);
+  {
+    // nhật ký ghi rõ "sửa gì": từ → thành
+    await admin.req('PUT', '/api/settings', { sla_minutes: 22 });
+    const items = (await admin.req('GET', '/api/audit')).data.items;
+    const st = items.find((a) => a.action === 'settings' && a.changes.some((c) => c.label.includes('Cảnh báo chờ quá')));
+    assert.ok(st, 'nhật ký đổi cài đặt có chi tiết thay đổi');
+    assert.equal(st.changes.find((c) => c.label.includes('Cảnh báo')).to, '22');
+    const ed = items.find((a) => a.action === 'message.edit');
+    assert.ok(!ed || (ed.changes[0].from && ed.changes[0].to && ed.conv_id), 'nhật ký sửa tin có nội dung cũ/mới và link hội thoại');
+  }
   ok('nhật ký hoạt động (chỉ admin xem)');
 
   // báo cáo nhân viên

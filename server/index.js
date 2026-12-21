@@ -251,7 +251,7 @@ app.post('/api/conversations/:id/assign', auth, (req, res) => {
     ? (target === req.user.id ? `${req.user.name} đã nhận hội thoại` : `${req.user.name} đã chuyển hội thoại cho ${targetUser.name}`)
     : `${req.user.name} đã bỏ giao hội thoại`;
   core.addMessage(conv.id, { direction: 'system', text, userId: req.user.id });
-  core.audit(req.user.id, 'assign', `${conv.customer_name} → ${targetUser ? targetUser.name : 'bỏ giao'}`);
+  core.audit(req.user.id, 'assign', conv.customer_name, [{ label: 'Người phụ trách', from: conv.assignee_name || '(chưa giao)', to: targetUser ? targetUser.name : '(chưa giao)' }], conv.id);
   core.touchConversation(conv.id);
   res.json({ conversation: core.getConversation(conv.id) });
 });
@@ -278,7 +278,7 @@ app.patch('/api/conversations/:id', auth, (req, res) => {
     const pins = (conv.pins || []).map((p) => p.id).filter((x) => x !== id);
     db.prepare('UPDATE conversations SET pins = ?, pinned_msg = ? WHERE id = ?').run(JSON.stringify(pins), pins[0] || 0, conv.id);
   }
-  if (['open', 'closed'].includes(req.body.status) && req.body.status !== conv.status) core.audit(req.user.id, 'status', `${conv.customer_name} → ${req.body.status === 'closed' ? 'đóng' : 'mở lại'}`);
+  if (['open', 'closed'].includes(req.body.status) && req.body.status !== conv.status) core.audit(req.user.id, 'status', conv.customer_name, [{ label: 'Trạng thái', from: conv.status === 'closed' ? 'Đã đóng' : 'Đang mở', to: req.body.status === 'closed' ? 'Đã đóng' : 'Đang mở' }], conv.id);
   if (typeof req.body.pinned === 'boolean') db.prepare('UPDATE conversations SET pinned = ? WHERE id = ?').run(req.body.pinned ? 1 : 0, conv.id);
   if (req.body.mark_unread === true) db.prepare('UPDATE conversations SET unread = MAX(unread, 1) WHERE id = ?').run(conv.id);
   if (req.body.snooze_until !== undefined) {
@@ -380,7 +380,8 @@ app.patch('/api/users/:id', auth, need('admin'), (req, res) => {
   }
   const maxLoad = b.max_load !== undefined ? Math.max(0, Math.min(500, Number(b.max_load) || 0)) : u.max_load;
   db.prepare('UPDATE users SET name = ?, role = ?, active = ?, max_load = ? WHERE id = ?').run(str(b.name, 60) || u.name, role, active, maxLoad, id);
-  core.audit(req.user.id, 'user.edit', `${u.username}: ${role}${active ? '' : ', khóa'}`);
+  const nm = str(b.name, 60) || u.name, RN = { admin: 'Quản trị viên', manager: 'Quản lý', agent: 'Nhân viên' };
+  core.audit(req.user.id, 'user.edit', u.username, [{ label: 'Họ tên', from: u.name, to: nm }, { label: 'Vai trò', from: RN[u.role], to: RN[role] }, { label: 'Trạng thái', from: u.active ? 'Hoạt động' : 'Bị khóa', to: active ? 'Hoạt động' : 'Bị khóa' }, { label: 'Hội thoại mở tối đa', from: u.max_load, to: maxLoad }]);
   if (b.password) {
     if (String(b.password).length < 8) return res.status(400).json({ error: 'Mật khẩu tối thiểu 8 ký tự' });
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(core.hashPassword(String(b.password)), id);

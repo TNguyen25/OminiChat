@@ -108,7 +108,9 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       core.setSetting('webhook_url', u);
     }
     if (Array.isArray(b.hide_phone_roles)) core.setSetting('hide_phone_roles', b.hide_phone_roles.filter((r) => ['manager', 'agent'].includes(r)));
-    core.audit(req.user.id, 'settings', Object.keys(b).join(', '));
+    const now2 = core.getSettings(), L = { auto_assign: 'Tự chia hội thoại', greeting: 'Tin chào', after_hours: 'Tin ngoài giờ', sla_minutes: 'Cảnh báo chờ quá (phút)', edit_minutes: 'Cho sửa tin (phút)', recall_minutes: 'Cho thu hồi tin (phút)', webhook_url: 'Webhook', hide_phone_roles: 'Ẩn số điện thoại với' };
+    const show = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? `${v.on ? 'Bật' : 'Tắt'}${v.start ? ` (${v.start}–${v.end})` : ''}${v.text ? ' · ' + v.text : ''}` : Array.isArray(v) ? v.join(', ') || '(không)' : v === '' ? '(trống)' : v);
+    core.audit(req.user.id, 'settings', Object.keys(b).map((k) => L[k] || k).join(', '), Object.keys(L).filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(now2[k])).map((k) => ({ label: L[k], from: show(cur[k]), to: show(now2[k]) })));
     res.json({ settings: core.getSettings() });
   });
 
@@ -151,7 +153,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const message = core.getMessage(f.msg.id);
     toWidget(f.conv, { type: 'edit', id: f.msg.id, text });
     broadcast(f.conv, { type: 'message_update', conversation: f.conv, message });
-    core.audit(req.user.id, 'message.edit', `#${f.msg.id} · ${f.conv.customer_name}`);
+    core.audit(req.user.id, 'message.edit', `#${f.msg.id} · ${f.conv.customer_name}`, [{ label: 'Nội dung tin', from: f.msg.text, to: text }], f.conv.id);
     res.json({ message });
   });
   app.post('/api/messages/:id/recall', auth, (req, res) => {
@@ -160,7 +162,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const message = core.getMessage(f.msg.id);
     toWidget(f.conv, { type: 'recall', id: f.msg.id });
     broadcast(f.conv, { type: 'message_update', conversation: f.conv, message });
-    core.audit(req.user.id, 'message.recall', `#${f.msg.id} · ${f.conv.customer_name}`);
+    core.audit(req.user.id, 'message.recall', `#${f.msg.id} · ${f.conv.customer_name}`, [{ label: 'Tin nhắn', from: f.msg.text, to: '(đã thu hồi)' }], f.conv.id);
     res.json({ message });
   });
 
@@ -270,7 +272,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     if (!['tag', 'stage', 'assign'].includes(action)) return res.status(400).json({ error: 'Hành động không hợp lệ' });
     if (!value) return res.status(400).json({ error: 'Chọn giá trị cho hành động' });
     const r = db.prepare('INSERT INTO rules (keyword, channel_id, action, value) VALUES (?,?,?,?)').run(keyword, Number(req.body.channel_id) || 0, action, value);
-    core.audit(req.user.id, 'rule.add', `${keyword} → ${action}:${value}`);
+    core.audit(req.user.id, 'rule.add', keyword, [{ label: 'Quy tắc mới', from: '', to: `Có chữ "${keyword}" → ${action}: ${value}` }]);
     res.json({ id: Number(r.lastInsertRowid) });
   });
   app.delete('/api/rules/:id', auth, need('admin', 'manager'), (req, res) => {
@@ -304,7 +306,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
         core.addMessage(conv.id, { direction: 'out', text: body, userId: req.user.id, status: r.ok ? 'sent' : 'failed' });
       } else applyAction(core.getConversation(conv.id), a.type, a.value, req.user.id);
     }
-    core.audit(req.user.id, 'macro', `${m.name} · hội thoại ${conv.id}`);
+    core.audit(req.user.id, 'macro', `${m.name} · ${conv.customer_name}`, [], conv.id);
     core.touchConversation(conv.id);
     res.json({ conversation: core.getConversation(conv.id) });
   }));
@@ -359,7 +361,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     if (!b.tour) return res.status(400).json({ error: 'Nhập tên tour' });
     const r = db.prepare('INSERT INTO bookings (conversation_id, tour, depart_date, people, amount, deposit, status, note, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(conv.id, b.tour, b.depart_date, b.people, b.amount, b.deposit, b.status, b.note, req.user.id, Date.now());
-    core.audit(req.user.id, 'booking.add', `${b.tour} · ${conv.customer_name}`);
+    core.audit(req.user.id, 'booking.add', `${b.tour} · ${conv.customer_name}`, [{ label: 'Tour', from: '', to: b.tour }, { label: 'Tổng tiền', from: '', to: b.amount }], conv.id);
     res.json({ id: Number(r.lastInsertRowid) });
   });
   function loadBooking(req, res) {
@@ -373,7 +375,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const n = bookingBody(req.body, f.b);
     db.prepare('UPDATE bookings SET tour=?, depart_date=?, people=?, amount=?, deposit=?, status=?, note=? WHERE id = ?')
       .run(n.tour || f.b.tour, n.depart_date, n.people, n.amount, n.deposit, n.status, n.note, f.b.id);
-    core.audit(req.user.id, 'booking.edit', `#${f.b.id} → ${n.status}`);
+    core.audit(req.user.id, 'booking.edit', `#${f.b.id} ${f.b.tour}`, [['tour', 'Tên tour'], ['depart_date', 'Ngày đi'], ['people', 'Số người'], ['amount', 'Tổng tiền'], ['deposit', 'Đã cọc'], ['status', 'Trạng thái'], ['note', 'Ghi chú']].map(([k, label]) => ({ label, from: f.b[k], to: k === 'tour' ? n.tour || f.b.tour : n[k] })), f.conv.id);
     res.json({ ok: true });
   });
   app.delete('/api/bookings/:id', auth, (req, res) => {
@@ -395,7 +397,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
 
   /* ----- Nhật ký ----- */
   app.get('/api/audit', auth, need('admin'), (_req, res) => {
-    res.json({ items: db.prepare('SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200').all() });
+    res.json({ items: db.prepare('SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200').all().map((a) => ({ ...a, changes: JSON.parse(a.changes || '[]') })) });
   });
 
   /* ----- Báo cáo theo nhân viên ----- */

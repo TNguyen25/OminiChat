@@ -149,6 +149,8 @@ CREATE TABLE IF NOT EXISTS macros (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, actions TEXT NOT NULL DEFAULT '[]'
 );
 `);
+addColumn('audit', 'changes', "TEXT NOT NULL DEFAULT '[]'");
+addColumn('audit', 'conv_id', 'INTEGER NOT NULL DEFAULT 0');
 
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });

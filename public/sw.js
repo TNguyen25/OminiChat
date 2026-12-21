@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'omnichat-v19';
+const VERSION = 'omnichat-v20';
 const SHELL = ['/', '/tokens.css', '/app.css', '/app.js', '/features.js', '/icon-set.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {

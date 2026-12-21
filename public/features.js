@@ -131,10 +131,15 @@ function auditCard() {
   const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, 'Đang tải…'));
   const NAMES = { assign: 'Giao hội thoại', status: 'Đổi trạng thái', settings: 'Đổi cài đặt', 'user.edit': 'Sửa nhân viên', 'rule.add': 'Thêm quy tắc', macro: 'Chạy macro',
     'booking.add': 'Thêm booking', 'booking.edit': 'Sửa booking', 'booking.delete': 'Xóa booking', 'message.edit': 'Sửa tin nhắn', 'message.recall': 'Thu hồi tin nhắn', '2fa.on': 'Bật xác thực 2 lớp', '2fa.off': 'Tắt xác thực 2 lớp' };
+  const detail = (a) => [
+    ...(a.changes.length ? a.changes.map((c) => h('div', { class: 'chg' }, h('div', { class: 'chgl' }, c.label),
+      h('div', { class: 'chgv' }, c.from !== '' ? h('s', {}, c.from) : h('em', {}, '(trống)'), h('span', { class: 'arr' }, '→'), h('b', {}, c.to !== '' ? c.to : '(trống)')))) : [h('p', { class: 'note' }, 'Hành động này không có thay đổi chi tiết để hiển thị.')]),
+    h('div', { class: 'ss' }, `${a.user_name || 'Hệ thống'} · ${fmtDay(a.at)} ${fmtClock(a.at)}`),
+    a.conv_id ? h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { S.view = 'chats'; openConv(a.conv_id); } }, 'Mở hội thoại') : null];
   api('/audit').then(({ items }) => {
-    box.replaceChildren(items.length ? section(`${items.length} hoạt động gần nhất`, ...items.map((a) => h('div', { class: 'srow' }, h('span', { class: 'sico' }, icon('history')),
-      h('div', { class: 'grow' }, h('div', { class: 'st' }, `${a.user_name || 'Hệ thống'} · ${NAMES[a.action] || a.action}`), h('div', { class: 'ss' }, `${a.detail} · ${fmtDay(a.at)} ${fmtClock(a.at)}`)))))
-      : h('p', { class: 'note' }, 'Chưa có hoạt động nào.'));
+    box.replaceChildren(items.length ? h('div', { class: 'sgroup' }, h('h2', { class: 'stitle' }, `${items.length} hoạt động gần nhất (bấm để xem chi tiết)`),
+      h('div', { class: 'slist' }, ...items.map((a) => frow(h('span', { class: 'sico' }, icon('history')), `${a.user_name || 'Hệ thống'} · ${NAMES[a.action] || a.action}`,
+        `${a.detail ? a.detail + ' · ' : ''}${fmtDay(a.at)} ${fmtClock(a.at)}`, null, detail(a))))) : h('p', { class: 'note' }, 'Chưa có hoạt động nào.'));
   }).catch((x) => box.replaceChildren(h('p', { class: 'note' }, x.message)));
   return box;
 }
