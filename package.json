@@ -8,7 +8,9 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "icons": "node scripts/build-icons.js",
-    "check": "node scripts/check-fields.js && node scripts/check-icons.js && node scripts/check-radius.js && node scripts/check-images.js",
+    "fonts": "node scripts/build-fonts.js",
+    "reset-password": "node scripts/reset-password.js",
+    "check": "node scripts/check-fields.js && node scripts/check-icons.js && node scripts/check-radius.js && node scripts/check-css.js && node scripts/check-images.js && node scripts/check-i18n.js",
     "test": "npm run check && node scripts/smoke-test.js"
   },
   "engines": {
@@ -20,5 +22,11 @@
     "lucide-static": "^1.94.0",
     "web-push": "^3.6.7",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/lexend": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource/be-vietnam-pro": "^5.3.1"
   }
 }

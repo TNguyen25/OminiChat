@@ -27,6 +27,16 @@ async function postJson(url, body, headers = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
+/** Gọi Bot API của Telegram. Ném lỗi có thông điệp dễ hiểu. */
+export async function telegramApi(token, method, body = {}) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(FETCH_TIMEOUT),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) throw new Error(data.description || `Telegram trả về ${res.status}`);
+  return data.result;
+}
+
 /**
  * Gửi tin nhắn ra kênh. Trả về { ok, error? }.
  */
@@ -70,6 +80,14 @@ export async function sendOut(channel, customer, text, attachments = [], baseUrl
         const r = await postJson(url, { recipient, message }, { access_token: token });
         if (!(r.ok && (r.data.error === 0 || r.data.error === undefined))) return { ok: false, error: r.data?.message || `Zalo trả về ${r.status}` };
       }
+      return { ok: true };
+    }
+    if (channel.type === 'telegram') {
+      const token = channel.config.bot_token;
+      if (!token) return { ok: false, error: 'Chưa có token của bot Telegram' };
+      const chat_id = customer.external_id;
+      if (text) await telegramApi(token, 'sendMessage', { chat_id, text });
+      for (const f of files) await telegramApi(token, f.image ? 'sendPhoto' : 'sendDocument', { chat_id, [f.image ? 'photo' : 'document']: f.abs });
       return { ok: true };
     }
     return { ok: false, error: 'Loại kênh không hỗ trợ' };

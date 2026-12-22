@@ -2,9 +2,9 @@
 
 **Tiếng Việt** · [English](README.md)
 
-Gom tin nhắn từ nhiều kênh (chat website, Facebook Messenger, Zalo OA) vào **một app**, giao diện kiểu Zalo, ưu tiên điện thoại, có phân quyền nhân viên. Cài lên điện thoại như app thật (PWA).
+Gom tin nhắn từ nhiều kênh (chat website, Facebook Messenger, Zalo OA, Telegram) vào **một app**, giao diện kiểu Zalo, ưu tiên điện thoại, có phân quyền nhân viên. Cài lên điện thoại như app thật (PWA).
 
-> Trạng thái: chạy được và có kiểm thử tự động. **Chưa thử với tài khoản Facebook / Zalo OA thật**, chưa triển khai HTTPS, giao diện điện thoại mới kiểm tra bằng đọc code (xem mục [Giới hạn](#giới-hạn-hiện-tại)).
+> Trạng thái: chạy được và có kiểm thử tự động. **Chưa thử đăng nhập kênh Facebook / Zalo OA / Telegram với dịch vụ thật** (cần địa chỉ HTTPS công khai), chưa triển khai HTTPS, giao diện điện thoại mới xem bằng trình duyệt máy tính thu hẹp (xem mục [Giới hạn](#giới-hạn-hiện-tại)).
 
 ## Chạy thử
 
@@ -16,13 +16,16 @@ npm start            # http://127.0.0.1:3000
 npm test             # ratchet + kiểm thử end-to-end
 npm run dev          # tự nạp lại khi sửa server
 npm run icons        # sinh lại bộ icon + logo PWA
+npm run fonts        # chép lại phông chữ tự lưu từ node_modules (devDependencies)
+npm run reset-password -- admin   # đặt lại mật khẩu từ máy chủ (khi admin bị khóa); in mật khẩu ngẫu nhiên mới
 ```
 
 Lần chạy đầu tự tạo tài khoản `admin`; mật khẩu ngẫu nhiên nằm trong `data/admin-credentials.txt`
 (**đổi mật khẩu rồi xóa file này**). Có thể đặt trước bằng biến môi trường `ADMIN_PASSWORD`.
 
 Biến môi trường: `PORT`, `HOST` (mặc định `127.0.0.1`; `0.0.0.0` để truy cập trong LAN),
-`BASE_URL` (URL công khai, dùng để hiển thị link webhook), `TRUST_PROXY=1` (khi chạy sau Nginx/Caddy), `DATA_DIR`.
+`BASE_URL` (URL công khai: link webhook và địa chỉ gọi lại OAuth), `TRUST_PROXY=1` (khi chạy sau Nginx/Caddy), `DATA_DIR`.
+Tùy chọn, thông tin ứng dụng nền tảng (nếu không thì nhập trong app): `FB_APP_ID`, `FB_APP_SECRET`, `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_SECRET`.
 
 ## Đưa lên điện thoại
 
@@ -51,16 +54,23 @@ Số điện thoại khách có thể ẩn theo vai trò (Cài đặt → Tự �
 
 ## Kết nối kênh (Cài đặt → Kênh kết nối, chỉ Admin)
 
-Chỉ dùng API chính thức để tài khoản không bị khóa.
+Chỉ dùng API chính thức để tài khoản không bị khóa. Nút **Thêm kênh** hiện bảng chọn nền tảng (giống Bizfly Live): chọn nền tảng → được chuyển sang Facebook / Zalo để đăng nhập và đồng ý chia sẻ → quay lại tích chọn Trang / OA muốn nhận tin.
 
 - **Chat trên website**: dùng ngay. Link khung chat dạng `/w/<key>`, nhúng bằng `<iframe>` hoặc gửi cho khách.
-- **Facebook Messenger (Page)**: tạo app Meta → thêm Messenger → Webhook URL = link hiển thị trong app,
-  Verify Token = giá trị trong app; đăng ký sự kiện `messages`; dán Page Access Token và App Secret.
+- **Facebook Messenger / Zalo OA, kiểu đăng nhập**: thiết lập một lần cho mỗi nền tảng. Tạo ứng dụng Meta (loại Business, thêm Messenger và Đăng nhập Facebook cho doanh nghiệp) hoặc ứng dụng Zalo (bật Official Account API), rồi dán **App ID / App Secret** (Zalo thêm OA Secret Key) vào app. Hộp thoại hiển thị sẵn *URL gọi lại OAuth* và *Webhook URL* để chép sang bảng điều khiển Meta / Zalo. Từ đó mỗi lần thêm Trang hoặc OA chỉ là đăng nhập. Cần **`BASE_URL` là HTTPS công khai**. Ứng dụng Meta/Zalo ở chế độ phát triển dùng được cho quản trị viên và người thử của chính ứng dụng; muốn người khác kết nối Trang của họ thì phải gửi duyệt (App Review). App đổi sang token Trang dài hạn của Facebook, đăng ký Trang nhận `messages`, và làm mới token Zalo mỗi 10 phút (refresh token của Zalo chỉ dùng một lần).
+  Mọi Trang / OA của một ứng dụng dùng chung một webhook (`/webhook/facebook`, `/webhook/zalo`); kênh được tìm theo mã Trang / mã OA. Webhook Facebook chung bắt buộc chữ ký App Secret, webhook Zalo chung bắt buộc OA Secret Key (thiếu thì trả 403).
   Lưu ý cửa sổ trả lời 24 giờ (có thể kéo dài 7 ngày bằng thẻ Human Agent, chỉ cho nhân viên trả lời tay). App chưa cảnh báo khi hết cửa sổ.
-- **Zalo OA**: tạo ứng dụng Zalo OA → Webhook URL = link hiển thị trong app (sự kiện `user_send_text`);
-  dán OA Access Token, App ID, OA Secret Key. Access Token của Zalo hết hạn định kỳ, cần làm mới.
+- **Telegram**: tạo bot bằng @BotFather, dán token; app kiểm tra bằng `getMe` rồi đăng ký webhook kèm secret token. Cần `BASE_URL` HTTPS công khai. Chỉ nhận chat riêng với bot.
+- Cách thiết lập thủ công cũ (mỗi kênh một link webhook, dán token tay) vẫn dùng được cho các kênh Facebook / Zalo đã có.
 - WhatsApp, Line, Kakao, Instagram, TikTok: chưa có connector. Thêm trong `server/channels.js`
   (nhận webhook → `receiveInbound`, gửi → `sendOut`).
+
+## Ngôn ngữ và giao diện
+
+- **Tiếng Anh (mặc định) và tiếng Việt.** Ngôn ngữ chọn ở trang đăng nhập (nút cờ) cũng là ngôn ngữ trong app; khung chat của khách theo ngôn ngữ trình duyệt của khách. Khóa văn bản là câu tiếng Việt: `tr('câu tiếng Việt', {tham_số})`, bản tiếng Anh nằm ở `public/i18n-en.js`. Lỗi do server trả được dịch ở trình duyệt. Thêm ngôn ngữ: thêm một từ điển và một mục vào `LANGS` trong `public/i18n.js`.
+- **Cài đặt → Giao diện**: sáng / tối / tự động, màu chủ đạo (5), hình nền khung chat (6) và phông chữ (hệ thống, Inter, Be Vietnam Pro, Nunito, Lexend; tự lưu, giấy phép SIL OFL), kèm ngôn ngữ. Mỗi mục có khung xem trước và nút **Áp dụng** riêng. Lựa chọn lưu **trong trình duyệt này** (localStorage), không theo tài khoản.
+- **Mỗi màn hình có địa chỉ riêng** (`/`, `/chat/<id>`, `/overview`, `/settings`, `/settings/<trang>`): nút Quay lại của trình duyệt và liên kết đều dùng được, server trả cùng một trang cho các địa chỉ này.
+- Trang đăng nhập: hiện/ẩn mật khẩu, "Giữ đăng nhập" (30 ngày; bỏ tick = cookie phiên, hết hạn sau 12 giờ), hướng dẫn quên mật khẩu, cảnh báo Caps Lock, lỗi theo từng ô, giới hạn đăng nhập sai (đếm trong bộ nhớ nên khởi động lại là xóa).
 
 ## Tính năng
 
@@ -88,12 +98,14 @@ Giai đoạn (mới / báo giá / đã cọc / chốt / không chốt), thông t
 
 ```
 server/   index.js (HTTP, WebSocket, webhook, widget) · core.js (nghiệp vụ, phân quyền, tìm kiếm)
+          connect.js (kết nối Facebook / Zalo bằng đăng nhập, làm mới token, thông tin ứng dụng nền tảng)
           features.js (tự động hóa, quy tắc, nhắc việc, booking, báo cáo, 2FA, sửa/thu hồi, xem trước link)
           linkpreview.js (lấy tiêu đề/ảnh trang, chống SSRF) · channels.js (kết nối kênh)
           files.js (tải lên) · db.js (SQLite + FTS5) · push.js (Web Push)
 public/   index.html · app.js (lõi giao diện) · features.js (giao diện tính năng nghiệp vụ) · app.css · tokens.css
+          i18n.js + i18n-en.js (ngôn ngữ) · fonts.css + fonts/ (phông tự lưu, sinh tự động) · flags/
           sw.js (service worker) · widget.* (khung chat cho khách) · icon-set.js (sinh tự động) · icons/
-scripts/  smoke-test.js (45 kiểm tra end-to-end) · check-*.js (ratchet) · build-icons.js
+scripts/  smoke-test.js (51 kiểm tra end-to-end) · check-*.js (ratchet) · build-icons.js · build-fonts.js · reset-password.js
 data/     chat.db, uploads/, backups/, vapid.json — KHÔNG commit, nhớ sao lưu
 ```
 
@@ -103,7 +115,7 @@ Không có bước build: giao diện là JS thuần. `features.js` là script t
 ## Bảo mật đã có
 
 Mật khẩu băm scrypt · cookie HttpOnly/SameSite · chặn CSRF theo Origin (cả WebSocket) · giới hạn thử mật khẩu / gửi / tải lên ·
-xác minh chữ ký webhook Facebook/Zalo · bí mật kênh bị che khi trả ra giao diện · CSP, `nosniff`, chặn nhúng khung ·
+xác minh chữ ký webhook Facebook/Zalo (bắt buộc ở webhook dùng chung), secret token của Telegram · state OAuth dùng một lần, hết hạn sau 10 phút và gắn với admin đã bắt đầu · App Secret và token nền tảng không bao giờ trả lại trình duyệt (bị che) · bí mật kênh bị che khi trả ra giao diện · CSP, `nosniff`, chặn nhúng khung ·
 tệp tải lên kiểm tra đuôi + chữ ký tệp · khóa nhân viên thu hồi phiên ngay · webhook ra ngoài và xem trước link chặn địa chỉ nội bộ (SSRF) ·
 CSV chống chèn công thức · nội dung người dùng luôn đi qua `textContent` (không `innerHTML`).
 
@@ -115,21 +127,24 @@ Mỗi ratchet có ngưỡng **0 vi phạm**; chỉ được giảm, không đư�
 |---|---|
 | `check-fields.js` | Mọi `input`/`textarea` phải có `id` hoặc `name` và `autocomplete`; cấm `<select>` gốc, dùng `dropdown()` của app |
 | `check-icons.js` | Icon chỉ từ bộ Lucide qua `icon-set.js`; cấm SVG vẽ tay; từng icon khớp bản gốc trong `lucide-static` |
-| `check-radius.js` | Bo góc chỉ dùng thang `--r-xs / --r-s / --r-m / --r-full` (chuẩn Windows 11: 8px khối lớn, 4px điều khiển) |
+| `check-radius.js` | Bo góc chỉ dùng thang `--r-xs / --r-s / --r-m / --r-full` (chuẩn Windows 11: 8px khối lớn, 4px điều khiển). `--r-m` chỉ dành cho bề mặt cấp trên trong danh sách cho phép; khối nằm trong thẻ dùng `--r-s` để các góc bo đồng tâm |
+| `check-css.js` | `app.css` phải cân bằng ngoặc và còn đủ quy tắc khung chính (từng có lần xóa nhầm một dòng quy tắc làm cả trang cuộn) |
 | `check-images.js` | Ảnh `loading="lazy"` phải có `width` và `height` (tránh giật bố cục) |
+| `check-i18n.js` | Mọi chuỗi tiếng Việt trong `public/*.js` phải đi qua `tr()`, mọi khóa phải có bản dịch tiếng Anh, và mọi lỗi tiếng Việt do server trả đều phải có bản dịch. Dòng có `// i18n-ok` được miễn |
 
 Cần icon mới: thêm tên Lucide vào `USED` trong `scripts/build-icons.js` rồi `npm run icons`.
 
 ## Giao diện
 
-- Hai tầng màu: `--bg` (nền khung chat, trang) và `--panel` (tiêu đề, ô soạn, danh sách, bảng thông tin); sáng/tối theo thiết bị, đổi tay ở Cài đặt.
+- Hai tầng màu: `--bg` (nền khung chat, trang) và `--panel` (tiêu đề, ô soạn, danh sách, bảng thông tin); mặc định sáng/tối theo thiết bị; màu chủ đạo, hình nền khung chat và phông chữ đặt ở Cài đặt → Giao diện (màu suy ra từ `--blue` bằng `color-mix`).
 - Mobile (≤760px) có bố cục riêng kiểu Zalo: tab gạch chân, avatar lớn, thanh điều hướng dưới, menu thành bảng trượt từ dưới.
 - Cookie đăng nhập đặt tên theo cổng (`sid_<PORT>`) để nhiều server chạy cùng `127.0.0.1` không đè phiên của nhau.
 
 ## Giới hạn hiện tại
 
-- **Chưa thử với Facebook / Zalo OA thật**; chưa triển khai HTTPS (cần cho cài PWA và thông báo đẩy).
+- **Kết nối kênh bằng đăng nhập Facebook / Zalo / Telegram chưa thử với dịch vụ thật**: kiểm thử dùng bản giả. Cần địa chỉ HTTPS công khai và, với người ngoài ứng dụng của bạn, phải qua duyệt ứng dụng của Meta / Zalo. Chưa triển khai HTTPS (cũng cần cho cài PWA và thông báo đẩy).
 - Giao diện **điện thoại** (chạm, vuốt, nhấn giữ, bàn phím ảo) và chế độ tối chưa được kiểm tra trên thiết bị thật.
+- Chỉ có tiếng Anh và tiếng Việt. Lựa chọn giao diện lưu theo trình duyệt. Số lần sai mật khẩu đếm trong bộ nhớ (khởi động lại là xóa). Các màu cam, tím, hồng mới xem lướt ở chế độ tối.
 - Gửi ảnh/tệp ra Facebook/Zalo cần `BASE_URL` là HTTPS công khai; Zalo chỉ nhận/gửi ảnh, tệp khác gửi dưới dạng liên kết.
 - Chưa cảnh báo hết cửa sổ trả lời của Messenger (24 giờ) / Zalo; chưa có thẻ Human Agent.
 - Chưa làm: dịch tự động, gợi ý trả lời bằng AI, khảo sát hài lòng, ZNS, tin thoại, hàng đợi khi mất mạng, "phát hiện hai người cùng trả lời một khách".
@@ -139,3 +154,5 @@ Cần icon mới: thêm tên Lucide vào `USED` trong `scripts/build-icons.js` r
 ## Giấy phép bên thứ ba
 
 Lucide Icons © Lucide Icons and Contributors, ISC License.
+
+Phông chữ (tự lưu trong `public/fonts/`, giấy phép ở `public/fonts/licenses/`): Inter, Nunito, Lexend và Be Vietnam Pro, đều theo SIL Open Font License 1.1, lấy qua Fontsource. Hai ảnh cờ trong `public/flags/` do dự án tự vẽ.

@@ -137,7 +137,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     if (!mine && !(kind === 'recall' && mgr)) { res.status(403).json({ error: 'Bạn chỉ sửa được tin của mình' }); return null; }
     if (conv.channel_type !== 'web') { res.status(400).json({ error: 'Kênh này chưa hỗ trợ sửa/thu hồi tin đã gửi cho khách' }); return null; }
     const lim = core.getSettings()[kind === 'edit' ? 'edit_minutes' : 'recall_minutes'];
-    if (!lim || Date.now() - msg.created_at > lim * 60000) { res.status(400).json({ error: `Đã quá ${lim || 0} phút cho phép` }); return null; }
+    if (!lim || Date.now() - msg.created_at > lim * 60000) { res.status(400).json({ error: 'Đã quá {minutes} phút cho phép', params: { minutes: lim || 0 } }); return null; }
     if (msg.seen_at) { res.status(400).json({ error: 'Khách đã nhận tin này, không thể thay đổi' }); return null; }
     return { msg, conv };
   }

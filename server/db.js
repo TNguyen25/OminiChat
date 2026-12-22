@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE TABLE IF NOT EXISTS channels (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  type TEXT NOT NULL CHECK (type IN ('web','facebook','zalo')),
+  type TEXT NOT NULL CHECK (type IN ('web','facebook','zalo','telegram')),
   name TEXT NOT NULL,
   key TEXT NOT NULL UNIQUE,
   config TEXT NOT NULL DEFAULT '{}',
@@ -97,6 +97,25 @@ CREATE TABLE IF NOT EXISTS files (
 `);
 
 // Nâng cấp CSDL cũ: thêm cột mới nếu chưa có.
+/* Thông tin ứng dụng nền tảng (Meta / Zalo) nhập một lần để kết nối kênh bằng đăng nhập. Tách khỏi `settings` vì có khóa bí mật. */
+db.exec('CREATE TABLE IF NOT EXISTS platform_apps (type TEXT PRIMARY KEY, config TEXT NOT NULL DEFAULT \'{}\')');
+
+/* CSDL cũ: bảng channels có CHECK chưa cho phép 'telegram' → dựng lại theo quy trình 12 bước của SQLite (tắt khóa ngoại để không xóa dây chuyền). */
+if (!/telegram/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get().sql)) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE channels_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL CHECK (type IN ('web','facebook','zalo','telegram')),
+      name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, config TEXT NOT NULL DEFAULT '{}',
+      active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`);
+    db.exec('INSERT INTO channels_new SELECT id, type, name, key, config, active, created_at FROM channels');
+    db.exec('DROP TABLE channels; ALTER TABLE channels_new RENAME TO channels');
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+}
+
 function addColumn(table, column, ddl) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);

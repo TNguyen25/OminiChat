@@ -23,10 +23,10 @@ export function verifyPassword(pw, stored) {
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 
-export function createSession(userId) {
+export function createSession(userId, ttlMs = SESSION_MS) {
   const token = crypto.randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(
-    sha(token), userId, now() + SESSION_MS);
+    sha(token), userId, now() + ttlMs);
   return token;
 }
 
@@ -366,6 +366,13 @@ export function computeStats(user) {
 
 export function getChannelByKey(key) {
   const r = db.prepare('SELECT * FROM channels WHERE key = ? AND active = 1').get(key);
+  return r ? { ...r, config: JSON.parse(r.config || '{}') } : null;
+}
+
+/** Tìm kênh theo một trường trong cấu hình (page_id, oa_id) — dùng cho webhook chung của ứng dụng. */
+export function getChannelByConfig(type, field, value) {
+  if (!['page_id', 'oa_id'].includes(field) || value == null) return null;
+  const r = db.prepare(`SELECT * FROM channels WHERE type = ? AND active = 1 AND json_extract(config, '$.${field}') = ?`).get(type, String(value));
   return r ? { ...r, config: JSON.parse(r.config || '{}') } : null;
 }
 

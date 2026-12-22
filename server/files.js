@@ -73,7 +73,7 @@ export function resolveAttachments(ids, owner) {
 /* ---------- Tải ảnh/tệp từ kênh ngoài (Facebook, Zalo) về lưu cục bộ ---------- */
 
 // Chỉ tải từ tên miền CDN của chính Facebook/Zalo để tránh bị lợi dụng truy cập địa chỉ nội bộ (SSRF).
-const REMOTE_HOSTS = [/(^|\.)fbcdn\.net$/, /(^|\.)fbsbx\.com$/, /(^|\.)facebook\.com$/, /(^|\.)zdn\.vn$/, /(^|\.)zadn\.vn$/, /(^|\.)zalo\.me$/, /(^|\.)zaloapp\.com$/];
+const REMOTE_HOSTS = [/(^|\.)fbcdn\.net$/, /(^|\.)fbsbx\.com$/, /(^|\.)facebook\.com$/, /(^|\.)zdn\.vn$/, /(^|\.)zadn\.vn$/, /(^|\.)zalo\.me$/, /(^|\.)zaloapp\.com$/, /(^|\.)telegram\.org$/];
 
 export async function ingestRemote(url, owner) {
   try {

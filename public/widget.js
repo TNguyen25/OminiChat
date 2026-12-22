@@ -41,6 +41,12 @@
     msgs.scrollTop = msgs.scrollHeight;
   };
 
+  // Dịch phần chữ tĩnh trong widget.html (khóa = nguyên văn tiếng Việt trong HTML)
+  document.title = tr(document.title);
+  for (const el of document.querySelectorAll('#title, small, .hello')) el.textContent = tr(el.textContent.trim());
+  for (const el of document.querySelectorAll('[placeholder]')) el.placeholder = tr(el.getAttribute('placeholder'));
+  for (const el of document.querySelectorAll('[aria-label]')) el.setAttribute('aria-label', tr(el.getAttribute('aria-label')));
+
   fetch(`/public/${key}/info`).then((r) => r.json()).then((d) => { if (d.name) document.getElementById('title').textContent = d.name; }).catch(() => {});
   fetch(`/public/${key}/messages?visitor=${visitor}`).then((r) => r.json()).then((d) => (d.messages || []).forEach((m) => add(m.from, m.text, m.attachments, m.id))).catch(() => {});
 
@@ -66,15 +72,15 @@
     const f = fileInput.files[0];
     fileInput.value = '';
     if (!f) return;
-    if (f.size > 5 * 1024 * 1024) return add('agent', 'Ảnh quá lớn (tối đa 5 MB).');
+    if (f.size > 5 * 1024 * 1024) return add('agent', tr('Ảnh quá lớn (tối đa 5 MB).'));
     try {
       const up = await fetch(`/public/${key}/upload?visitor=${visitor}`, { method: 'POST',
         headers: { 'X-Filename': encodeURIComponent(f.name), 'Content-Type': 'application/octet-stream' }, body: f });
       const data = await up.json().catch(() => ({}));
-      if (!up.ok) throw new Error(data.error || 'Không tải được ảnh');
+      if (!up.ok) throw new Error(data.error ? tr(data.error, data.params) : tr('Không tải được ảnh'));
       add('me', '', [data.file]);
       await send('', [data.file]);
-    } catch (e) { add('agent', e.message || 'Không gửi được ảnh, vui lòng thử lại.'); }
+    } catch (e) { add('agent', e.message || tr('Không gửi được ảnh, vui lòng thử lại.')); }
   });
 
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
@@ -87,6 +93,6 @@
     if (!text) return;
     ta.value = ''; ta.style.height = 'auto';
     add('me', text);
-    try { await send(text, []); } catch { add('agent', 'Không gửi được tin nhắn, vui lòng thử lại.'); }
+    try { await send(text, []); } catch { add('agent', tr('Không gửi được tin nhắn, vui lòng thử lại.')); }
   });
 })();

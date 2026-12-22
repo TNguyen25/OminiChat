@@ -8,7 +8,8 @@ import { WebSocketServer } from 'ws';
 import { db, now, tx, DATA_DIR } from './db.js';
 import { installFeatures, verifyTotp } from './features.js';
 import * as core from './core.js';
-import { sendOut, webHub, verifyFacebookSignature, verifyZaloSignature, maskConfig } from './channels.js';
+import { sendOut, webHub, verifyFacebookSignature, verifyZaloSignature, maskConfig, telegramApi } from './channels.js';
+import { installConnect, getPlatform, refreshZaloTokens } from './connect.js';
 import { vapidPublicKey, saveSubscription, removeSubscription, pushToUsers } from './push.js';
 import { saveFile, getFile, resolveAttachments, ingestRemote, MAX_BYTES } from './files.js';
 
@@ -74,10 +75,11 @@ function parseCookies(header = '') {
   return out;
 }
 
+/** maxAgeSec = null → cookie phiên (hết khi đóng trình duyệt). */
 function setSessionCookie(req, res, token, maxAgeSec) {
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.append('Set-Cookie',
-    `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`);
+    `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${maxAgeSec == null ? '' : `; Max-Age=${maxAgeSec}`}${secure ? '; Secure' : ''}`);
 }
 
 /** Chặn request ghi từ trang khác (CSRF) bằng kiểm tra Origin. */
@@ -139,8 +141,10 @@ app.post('/api/login', (req, res) => {
     if (!verifyTotp(u.totp_secret, code)) return res.status(401).json({ error: 'Mã xác thực không đúng', need_code: true });
   }
   attempts.delete(key);
-  const token = core.createSession(u.id);
-  setSessionCookie(req, res, token, 30 * 24 * 3600);
+  // "Giữ đăng nhập" (mặc định): 30 ngày. Không tick: phiên ngắn 12 giờ và cookie mất khi đóng trình duyệt.
+  const remember = req.body.remember !== false;
+  const token = core.createSession(u.id, remember ? undefined : 12 * 3600 * 1000);
+  setSessionCookie(req, res, token, remember ? 30 * 24 * 3600 : null);
   res.json({ user: core.publicUser(u) });
 });
 
@@ -406,6 +410,7 @@ function shapeChannel(req, c, full) {
   const cfg = JSON.parse(c.config || '{}');
   out.config = maskConfig(cfg);
   out.key = c.key;
+  out.connected = !!(cfg.page_id || cfg.oa_id || cfg.bot_username);
   out.url = c.type === 'web' ? `${baseUrl(req)}/w/${c.key}` : `${baseUrl(req)}/webhook/${c.type}/${c.key}`;
   return out;
 }
@@ -415,6 +420,11 @@ app.get('/api/channels', auth, (req, res) => {
   res.json({ channels: rows.map((c) => shapeChannel(req, c, req.user.role !== 'agent')) });
 });
 
+function createChannel(type, name, cfg = {}) {
+  return Number(db.prepare('INSERT INTO channels (type, name, key, config, created_at) VALUES (?,?,?,?,?)')
+    .run(type, name, core.newKey(), JSON.stringify(cfg), now()).lastInsertRowid);
+}
+
 app.post('/api/channels', auth, need('admin'), (req, res) => {
   const type = req.body.type;
   if (!['web', 'facebook', 'zalo'].includes(type)) return res.status(400).json({ error: 'Loại kênh không hợp lệ' });
@@ -422,15 +432,36 @@ app.post('/api/channels', auth, need('admin'), (req, res) => {
   if (!name) return res.status(400).json({ error: 'Vui lòng nhập tên kênh' });
   const cfg = cleanConfig(type, req.body.config, {});
   if (type === 'facebook' && !cfg.verify_token) cfg.verify_token = crypto.randomBytes(8).toString('hex');
-  const r = db.prepare('INSERT INTO channels (type, name, key, config, created_at) VALUES (?,?,?,?,?)')
-    .run(type, name, core.newKey(), JSON.stringify(cfg), now());
-  res.json({ id: Number(r.lastInsertRowid) });
+  res.json({ id: createChannel(type, name, cfg) });
 });
+
+/** Telegram: kiểm tra token bằng getMe, tạo kênh rồi đăng ký webhook (Telegram bắt buộc HTTPS). */
+async function telegramConnect(req, token) {
+  if (!/^\d{5,}:[\w-]{20,}$/.test(token)) throw new Error('Token không đúng dạng (ví dụ 123456789:AAH…). Lấy từ @BotFather.');
+  const me = await telegramApi(token, 'getMe');
+  const exists = db.prepare("SELECT config FROM channels WHERE type = 'telegram'").all().some((r) => JSON.parse(r.config).bot_id === me.id);
+  if (exists) throw new Error('Bot này đã được kết nối');
+  const secret = crypto.randomBytes(16).toString('hex');
+  const name = `Telegram @${me.username}`;
+  const id = createChannel('telegram', name, { bot_token: token, bot_id: me.id, bot_username: me.username, webhook_secret: secret });
+  try {
+    const key = db.prepare('SELECT key FROM channels WHERE id = ?').get(id).key;
+    await telegramApi(token, 'setWebhook', { url: `${baseUrl(req)}/webhook/telegram/${key}`, secret_token: secret, allowed_updates: ['message'] });
+  } catch (e) {
+    db.prepare('DELETE FROM channels WHERE id = ?').run(id);
+    throw new Error(/https/i.test(e.message) ? 'Telegram chỉ gửi tin về địa chỉ HTTPS công khai. Hãy triển khai HTTPS và đặt BASE_URL.' : e.message);
+  }
+  return { id, name };
+}
+installConnect(app, { auth, need, str, baseUrl, createChannel, telegramConnect });
+setInterval(() => refreshZaloTokens().catch(() => {}), 10 * 60 * 1000).unref();
+refreshZaloTokens().catch(() => {});
 
 const CONFIG_FIELDS = {
   web: [],
   facebook: ['page_token', 'verify_token', 'app_secret'],
   zalo: ['access_token', 'app_id', 'oa_secret'],
+  telegram: [],
 };
 function cleanConfig(type, input = {}, existing) {
   const out = { ...existing };
@@ -453,6 +484,8 @@ app.patch('/api/channels/:id', auth, need('admin'), (req, res) => {
 });
 
 app.delete('/api/channels/:id', auth, need('admin'), (req, res) => {
+  const c = core.getChannel(Number(req.params.id));
+  if (c?.type === 'telegram' && c.config.bot_token) telegramApi(c.config.bot_token, 'deleteWebhook').catch(() => {});
   db.prepare('DELETE FROM channels WHERE id = ?').run(Number(req.params.id));
   res.json({ ok: true });
 });
@@ -478,7 +511,7 @@ app.post('/api/templates', auth, need('admin', 'manager'), (req, res) => {
   const title = str(req.body.title, 60), text = str(req.body.text, 2000);
   if (!title || !text) return res.status(400).json({ error: 'Nhập đủ tiêu đề và nội dung' });
   const wanted = slug(req.body.shortcut);
-  if (wanted && db.prepare('SELECT 1 FROM templates WHERE shortcut = ?').get(wanted)) return res.status(400).json({ error: `Phím tắt /${wanted} đã có, hãy chọn tên khác` });
+  if (wanted && db.prepare('SELECT 1 FROM templates WHERE shortcut = ?').get(wanted)) return res.status(400).json({ error: 'Phím tắt /{shortcut} đã có, hãy chọn tên khác', params: { shortcut: wanted } });
   const r = db.prepare('INSERT INTO templates (title, text, shortcut) VALUES (?,?,?)').run(title, text, wanted || freeShortcut(slug(title)));
   res.json({ id: Number(r.lastInsertRowid) });
 });
@@ -492,7 +525,7 @@ app.patch('/api/templates/:id', auth, need('admin', 'manager'), (req, res) => {
   let shortcut = cur.shortcut;
   if (req.body.shortcut !== undefined) {
     const wanted = slug(req.body.shortcut);
-    if (wanted && db.prepare('SELECT 1 FROM templates WHERE shortcut = ? AND id != ?').get(wanted, id)) return res.status(400).json({ error: `Phím tắt /${wanted} đã có, hãy chọn tên khác` });
+    if (wanted && db.prepare('SELECT 1 FROM templates WHERE shortcut = ? AND id != ?').get(wanted, id)) return res.status(400).json({ error: 'Phím tắt /{shortcut} đã có, hãy chọn tên khác', params: { shortcut: wanted } });
     shortcut = wanted || freeShortcut(slug(title), id);
   }
   db.prepare('UPDATE templates SET title = ?, text = ?, shortcut = ? WHERE id = ?').run(title, text, shortcut, id);
@@ -635,24 +668,39 @@ async function ingestAll(urls, ch) {
   return out;
 }
 
+async function processFacebook(ch, entry) {
+  for (const ev of entry.messaging || []) {
+    if (!ev.message || ev.message.is_echo || !ev.sender?.id) continue;
+    const text = str(ev.message.text, 2000);
+    const urls = (ev.message.attachments || []).map((a) => a?.payload?.url).filter(Boolean);
+    const attachments = await ingestAll(urls, ch);
+    if (!text && !attachments.length) continue;
+    const { convId } = core.receiveInbound(ch, String(ev.sender.id), 'Khách Facebook', text, attachments);
+    refineName(ch, String(ev.sender.id), convId);
+  }
+}
+
+async function processZalo(ch, b) {
+  let text = '', attachments = [];
+  if (b.event_name === 'user_send_text' && b.message?.text) {
+    text = str(b.message.text, 2000);
+  } else if (['user_send_image', 'user_send_file'].includes(b.event_name)) {
+    const urls = (b.message?.attachments || []).map((a) => a?.payload?.url || a?.payload?.thumbnail).filter(Boolean);
+    attachments = await ingestAll(urls, ch);
+    text = str(b.message?.text, 2000);
+  } else return;
+  if (!text && !attachments.length) return;
+  const { convId } = core.receiveInbound(ch, String(b.sender.id), 'Khách Zalo', text, attachments);
+  refineName(ch, String(b.sender.id), convId);
+}
+
+// Kênh tạo thủ công: mỗi kênh một địa chỉ webhook riêng (có key).
 app.post('/webhook/facebook/:key', (req, res) => {
   const ch = core.getChannelByKey(req.params.key);
   if (!ch || ch.type !== 'facebook') return res.sendStatus(404);
   if (!verifyFacebookSignature(req.rawBody, req.headers['x-hub-signature-256'], ch.config.app_secret)) return res.sendStatus(403);
   res.sendStatus(200);
-  (async () => {
-    for (const entry of req.body?.entry || []) {
-      for (const ev of entry.messaging || []) {
-        if (!ev.message || ev.message.is_echo || !ev.sender?.id) continue;
-        const text = str(ev.message.text, 2000);
-        const urls = (ev.message.attachments || []).map((a) => a?.payload?.url).filter(Boolean);
-        const attachments = await ingestAll(urls, ch);
-        if (!text && !attachments.length) continue;
-        const { convId } = core.receiveInbound(ch, String(ev.sender.id), 'Khách Facebook', text, attachments);
-        refineName(ch, String(ev.sender.id), convId);
-      }
-    }
-  })().catch((e) => console.error('facebook webhook', e));
+  (async () => { for (const entry of req.body?.entry || []) await processFacebook(ch, entry); })().catch((e) => console.error('facebook webhook', e));
 });
 
 app.post('/webhook/zalo/:key', (req, res) => {
@@ -662,19 +710,60 @@ app.post('/webhook/zalo/:key', (req, res) => {
   res.sendStatus(200);
   const b = req.body || {};
   if (!b.sender?.id) return;
+  processZalo(ch, b).catch((e) => console.error('zalo webhook', e));
+});
+
+// Kênh kết nối bằng đăng nhập: một webhook chung cho cả ứng dụng, tìm kênh theo mã Trang / OA.
+app.get('/webhook/facebook', (req, res) => {
+  const vt = getPlatform('facebook').verify_token;
+  if (vt && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === vt) return res.type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
+  res.sendStatus(403);
+});
+
+app.post('/webhook/facebook', (req, res) => {
+  const secret = getPlatform('facebook').app_secret;
+  if (!secret || !verifyFacebookSignature(req.rawBody, req.headers['x-hub-signature-256'], secret)) return res.sendStatus(403);
+  res.sendStatus(200);
   (async () => {
-    let text = '', attachments = [];
-    if (b.event_name === 'user_send_text' && b.message?.text) {
-      text = str(b.message.text, 2000);
-    } else if (['user_send_image', 'user_send_file'].includes(b.event_name)) {
-      const urls = (b.message?.attachments || []).map((a) => a?.payload?.url || a?.payload?.thumbnail).filter(Boolean);
-      attachments = await ingestAll(urls, ch);
-      text = str(b.message?.text, 2000);
-    } else return;
+    for (const entry of req.body?.entry || []) {
+      const ch = core.getChannelByConfig('facebook', 'page_id', entry.id);
+      if (ch) await processFacebook(ch, entry);
+    }
+  })().catch((e) => console.error('facebook webhook', e));
+});
+
+app.post('/webhook/zalo', (req, res) => {
+  const p = getPlatform('zalo');
+  // Webhook chung nhận tin của mọi OA nên BẮT BUỘC có chữ ký (verifyZaloSignature mặc định bỏ qua khi chưa có OA Secret Key).
+  if (!p.oa_secret || !p.app_id) return res.sendStatus(403);
+  if (!verifyZaloSignature(req.rawBody, req.headers['x-zevent-signature'], { app_id: p.app_id, oa_secret: p.oa_secret }, req.body?.timestamp)) return res.sendStatus(403);
+  res.sendStatus(200);
+  const b = req.body || {};
+  const ch = b.sender?.id && core.getChannelByConfig('zalo', 'oa_id', b.recipient?.id ?? b.oa_id);
+  if (ch) processZalo(ch, b).catch((e) => console.error('zalo webhook', e));
+});
+
+app.post('/webhook/telegram/:key', (req, res) => {
+  const ch = core.getChannelByKey(req.params.key);
+  if (!ch || ch.type !== 'telegram') return res.sendStatus(404);
+  const got = Buffer.from(String(req.headers['x-telegram-bot-api-secret-token'] || ''));
+  const want = Buffer.from(ch.config.webhook_secret || '');
+  if (!want.length || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.sendStatus(403);
+  res.sendStatus(200);
+  const m = req.body?.message;
+  if (!m?.chat?.id || m.chat.type !== 'private') return; // chỉ nhận chat riêng với bot
+  (async () => {
+    const fileId = m.photo?.length ? m.photo[m.photo.length - 1].file_id : m.document?.file_id;
+    let attachments = [];
+    if (fileId) {
+      const f = await telegramApi(ch.config.bot_token, 'getFile', { file_id: fileId }).catch(() => null);
+      if (f?.file_path) attachments = await ingestAll([`https://api.telegram.org/file/bot${ch.config.bot_token}/${f.file_path}`], ch);
+    }
+    const text = str(m.text ?? m.caption, 2000);
     if (!text && !attachments.length) return;
-    const { convId } = core.receiveInbound(ch, String(b.sender.id), 'Khách Zalo', text, attachments);
-    refineName(ch, String(b.sender.id), convId);
-  })().catch((e) => console.error('zalo webhook', e));
+    const name = str([m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || (m.from?.username ? '@' + m.from.username : ''), 80) || 'Khách Telegram';
+    core.receiveInbound(ch, String(m.chat.id), name, text, attachments);
+  })().catch((e) => console.error('telegram webhook', e));
 });
 
 /* ---------- Tệp tĩnh (PWA) ---------- */
@@ -682,8 +771,14 @@ app.post('/webhook/zalo/:key', (req, res) => {
 app.use(express.static(path.join(root, 'public'), {
   setHeaders(res, file) {
     if (/sw\.js$|manifest\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache');
+    else if (/[\\/]fonts[\\/].*\.woff2$/.test(file)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
   },
 }));
+
+// Các màn hình của app có địa chỉ riêng (xem router trong public/app.js): đều trả về cùng một trang.
+app.get(/^\/(chat|overview|settings)(\/[^/]*)?$/, (_req, res) => {
+  res.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'public', 'index.html'));
+});
 
 /* ---------- Ghi chú nội bộ: sửa / xóa (người viết, hoặc quản trị viên/quản lý) ---------- */
 

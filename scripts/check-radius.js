@@ -18,6 +18,20 @@ for (const file of fs.readdirSync(pub)) {
     if (bad.length) violations.push(`${file}:${lineOf(text, m.index)}  ${m[0].trim().slice(0, 70)}`);
   }
 }
+
+// Bo góc LỒNG NHAU: khối nằm trong thẻ/hộp thoại (đã bo --r-m) phải bo nhỏ hơn (--r-s), nếu không hai lớp bo bằng nhau trông lệch
+// (quy tắc đồng tâm: bo trong = bo ngoài - khoảng đệm). Chỉ các "bề mặt cấp trên" dưới đây mới được dùng --r-m.
+// Thêm bề mặt mới dùng --r-m = thêm vào danh sách này một cách có chủ ý (nó KHÔNG được nằm trong thẻ khác).
+const TOP_LEVEL_SURFACES = new Set(['.brand-row img', '.login-logo img', '.card', '.bubble', '.mode button', '.compose-row textarea', '.nochat img', '.conn', '.tile',
+  '.profile', '.slist', '.logout', '.att-img', '.composer.note-on .compose-row', '.dd-menu.sheet', '.dd-menu', '.modal-box', '.dmsg .bubble', '.bcard', '.pinpanel',
+  '.linkcard', '.demo-msg']);
+const appCss = fs.readFileSync(path.join(pub, 'app.css'), 'utf8');
+for (const m of appCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  if (!/border-radius\s*:\s*var\(--r-m\)/.test(m[2])) continue;
+  for (const sel of m[1].split(',').map((x) => x.trim().replace(/\s+/g, ' '))) {
+    if (!TOP_LEVEL_SURFACES.has(sel)) violations.push(`app.css:${lineOf(appCss, m.index)}  "${sel}" dùng --r-m nhưng không phải bề mặt cấp trên: nếu nằm trong thẻ/hộp thoại hãy dùng --r-s`);
+  }
+}
 if (violations.length > MAX_VIOLATIONS) {
   console.error(`Ratchet "bo góc theo thang --r-*": ${violations.length} vi phạm (tối đa ${MAX_VIOLATIONS}):`);
   for (const v of violations) console.error('  ✗', v);

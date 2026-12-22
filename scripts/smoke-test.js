@@ -482,6 +482,86 @@ try {
   assert.ok(fs.readdirSync(path.join(dataDir, 'backups')).some((f) => /^chat-\d{4}-\d{2}-\d{2}\.db$/.test(f)), 'có bản sao lưu');
   ok('sao lưu tự động');
   }
+
+  // Kết nối kênh bằng đăng nhập: ứng dụng nền tảng, webhook chung, Telegram
+  {
+    const { DatabaseSync } = await import('node:sqlite');
+    const raw = new DatabaseSync(path.join(dataDir, 'chat.db'));
+    assert.equal((await nv2.req('GET', '/api/platforms')).status, 403, 'nhân viên không xem được thiết lập nền tảng');
+    assert.equal((await admin.req('GET', '/api/platforms')).data.platforms.facebook.ready, false);
+    assert.equal((await admin.req('POST', '/api/connect/facebook/start')).status, 400, 'chưa nhập App ID');
+    assert.equal((await admin.req('PUT', '/api/platforms/facebook', { app_id: '111', app_secret: 'sekret123456' })).status, 200);
+    const pf = (await admin.req('GET', '/api/platforms')).data.platforms.facebook;
+    assert.equal(pf.ready, true);
+    assert.ok(pf.verify_token.length >= 16);
+    assert.ok(!JSON.stringify(pf).includes('sekret123456') && pf.app_secret.endsWith('3456'), 'không lộ App Secret');
+    assert.equal((await admin.req('POST', '/api/connect/facebook/start')).status, 400, 'http thường bị từ chối, Facebook cần HTTPS');
+    assert.equal((await admin.req('POST', '/api/connect/pending/khong-co', { ids: ['1'] })).status, 404);
+    assert.equal((await admin.req('GET', '/api/connect/pending/khong-co')).status, 404);
+    const cb = await fetch(`${BASE}/oauth/facebook/callback?code=x&state=sai`, { redirect: 'manual' });
+    assert.equal(cb.status, 302);
+    assert.match(cb.headers.get('location'), /connect_error=/);
+    ok('thiết lập ứng dụng nền tảng: phân quyền, che bí mật, bắt buộc HTTPS, state OAuth sai bị chặn');
+
+    const vt = pf.verify_token;
+    assert.equal(await (await fetch(`${BASE}/webhook/facebook?hub.mode=subscribe&hub.verify_token=${vt}&hub.challenge=zz`)).text(), 'zz');
+    assert.equal((await fetch(`${BASE}/webhook/facebook?hub.mode=subscribe&hub.verify_token=sai&hub.challenge=zz`)).status, 403);
+    const mk = (type, name, cfg) => { const r = raw.prepare('INSERT INTO channels (type, name, key, config, created_at) VALUES (?,?,?,?,?)').run(type, name, crypto.randomBytes(6).toString('hex'), JSON.stringify(cfg), Date.now()); return Number(r.lastInsertRowid); };
+    mk('facebook', 'Trang A', { page_id: 'PAGE_A', page_token: 'tk' });
+    const fbBody = JSON.stringify({ entry: [{ id: 'PAGE_A', messaging: [{ sender: { id: 'U9' }, message: { text: 'Xin chào Trang A' } }] }, { id: 'PAGE_KHAC', messaging: [{ sender: { id: 'U8' }, message: { text: 'Trang lạ' } }] }] });
+    const fbPost = (sig) => fetch(`${BASE}/webhook/facebook`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(sig ? { 'X-Hub-Signature-256': sig } : {}) }, body: fbBody });
+    assert.equal((await fbPost(null)).status, 403);
+    assert.equal((await fbPost('sha256=00')).status, 403);
+    assert.equal((await fbPost('sha256=' + crypto.createHmac('sha256', 'sekret123456').update(fbBody).digest('hex'))).status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    const cv = (await admin.req('GET', '/api/conversations')).data.conversations;
+    assert.ok(cv.some((c) => c.channel_name === 'Trang A' && c.last_text === 'Xin chào Trang A'), 'tin về đúng kênh theo mã Trang');
+    assert.ok(!cv.some((c) => c.last_text === 'Trang lạ'), 'Trang chưa kết nối bị bỏ qua');
+    ok('webhook Facebook chung: xác minh, chữ ký bằng App Secret, định tuyến theo mã Trang');
+
+    mk('zalo', 'OA A', { oa_id: 'OA_A', access_token: 'tk' });
+    const zb = (rid) => JSON.stringify({ event_name: 'user_send_text', sender: { id: 'Z1' }, recipient: { id: rid }, message: { text: 'Chào OA' }, timestamp: '1' });
+    // Webhook chung nhận tin của mọi OA: chưa có OA Secret Key thì từ chối (không được nhận tin không chữ ký).
+    assert.equal((await fetch(`${BASE}/webhook/zalo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: zb('OA_A') })).status, 403);
+    assert.equal((await admin.req('PUT', '/api/platforms/zalo', { app_id: 'zapp', app_secret: 'zsec', oa_secret: 'oasec' })).status, 200);
+    const zsig = (body) => crypto.createHash('sha256').update(`zapp${body}1oasec`).digest('hex');
+    const zpost = (rid, sig) => fetch(`${BASE}/webhook/zalo`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ZEvent-Signature': 'mac=' + sig }, body: zb(rid) });
+    assert.equal((await zpost('OA_A', 'sai')).status, 403);
+    for (const rid of ['OA_A', 'OA_LA']) assert.equal((await zpost(rid, zsig(zb(rid)))).status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    const cz = (await admin.req('GET', '/api/conversations')).data.conversations.filter((c) => c.channel_name === 'OA A');
+    assert.equal(cz.length, 1);
+    ok('webhook Zalo chung: bắt buộc chữ ký, định tuyến theo mã OA');
+
+    const tgId = mk('telegram', 'Telegram @bot', { bot_token: '1:x', webhook_secret: 'sec-tg' });
+    const tgKey = raw.prepare('SELECT key FROM channels WHERE id = ?').get(tgId).key;
+    const tgPost = (secret) => fetch(`${BASE}/webhook/telegram/${tgKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(secret ? { 'X-Telegram-Bot-Api-Secret-Token': secret } : {}) },
+      body: JSON.stringify({ message: { chat: { id: 555, type: 'private' }, from: { first_name: 'Lan', last_name: 'Trần' }, text: 'Hi bot' } }) });
+    assert.equal((await tgPost(null)).status, 403);
+    assert.equal((await tgPost('sai')).status, 403);
+    assert.equal((await tgPost('sec-tg')).status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok((await admin.req('GET', '/api/conversations')).data.conversations.some((c) => c.channel_type === 'telegram' && c.customer_name === 'Lan Trần' && c.last_text === 'Hi bot'));
+    assert.equal((await admin.req('POST', '/api/connect/telegram', { token: 'khong-dung-dang' })).status, 400);
+    ok('Telegram: webhook có mã bí mật, tin vào hộp thư, từ chối token sai dạng');
+    raw.close();
+  }
+  // "Giữ đăng nhập": mặc định 30 ngày; bỏ tick thì cookie phiên (không có Max-Age)
+  {
+    const login = (remember) => fetch(`${BASE}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: ADMIN_PW, remember }) });
+    assert.match((await login(true)).headers.get('set-cookie'), /Max-Age=2592000/);
+    assert.doesNotMatch((await login(false)).headers.get('set-cookie'), /Max-Age/);
+    ok('giữ đăng nhập: 30 ngày khi tick, cookie phiên khi bỏ tick');
+  }
+  // Địa chỉ riêng cho từng màn hình: trả về trang app; không nuốt API/webhook
+  for (const p of ['/chat/12', '/overview', '/settings', '/settings/channels']) {
+    const r = await fetch(BASE + p);
+    assert.equal(r.status, 200, p);
+    assert.match(await r.text(), /<div id="root">/, p);
+  }
+  assert.equal((await fetch(BASE + '/chat/12/x')).status, 404);
+  assert.equal((await admin.req('GET', '/api/settings')).status, 200);
+  ok('địa chỉ /chat/<id>, /overview, /settings/<mục> trả về app, API không bị ảnh hưởng');
   const agentTry = await nv2.req('PATCH', `/api/templates/${t1.id}`, { title: 'hack' });
   assert.equal(agentTry.status, 403, 'nhân viên không được sửa mẫu');
 

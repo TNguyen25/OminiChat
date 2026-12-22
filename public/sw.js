@@ -1,6 +1,6 @@
 'use strict';
-const VERSION = 'omnichat-v20';
-const SHELL = ['/', '/tokens.css', '/app.css', '/app.js', '/features.js', '/icon-set.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon.svg'];
+const VERSION = 'omnichat-v47';
+const SHELL = ['/', '/tokens.css', '/fonts.css', '/app.css', '/app.js', '/features.js', '/icon-set.js', '/i18n.js', '/flags/gb.svg', '/flags/vn.svg', '/i18n-en.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -17,7 +17,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  if (/^\/(api|public|webhook|ws|w)(\/|$)/.test(url.pathname)) return;
+  if (/^\/(api|public|webhook|oauth|ws|w)(\/|$)/.test(url.pathname)) return;
   e.respondWith(
     fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
@@ -53,7 +53,7 @@ self.addEventListener('notificationclick', (e) => {
       await w.focus();
       if (id) w.postMessage({ type: 'open-conv', id });
     } else {
-      await self.clients.openWindow(id ? `/?c=${id}` : '/');
+      await self.clients.openWindow(id ? `/chat/${id}` : '/');
     }
   })());
 });
