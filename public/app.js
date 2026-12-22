@@ -538,7 +538,10 @@ function beep() {
 const pathOf = () => S.view === 'chats' ? (S.active ? `/chat/${S.active}` : '/') : S.view === 'dash' ? '/overview' : (S.sub ? `/settings/${S.sub}` : '/settings');
 function syncUrl() {
   const p = pathOf();
-  if (location.pathname !== p) history.pushState({ nav: 1 }, '', p);
+  if (location.pathname === p) return;
+  // Chuyển từ hội thoại này sang hội thoại khác thì thay chỗ, không thêm bước: nút Quay lại luôn về danh sách tin nhắn, không lần lượt qua từng cuộc đã mở.
+  const chatToChat = /^\/chat\/\d+$/.test(location.pathname) && /^\/chat\/\d+$/.test(p);
+  if (chatToChat) history.replaceState(history.state, '', p); else history.pushState({ nav: 1 }, '', p);
 }
 /** Quay lại một bước nếu bước trước nằm trong app; nếu không (mở thẳng từ link) thì đặt lại địa chỉ tại chỗ. */
 function navBack(fallback) {
