@@ -1,6 +1,6 @@
 import { telegramApi } from './channels.js';
-/* Tính năng nghiệp vụ: tự chia hội thoại, tin tự động, quy tắc, macro, nhắc việc, booking, nhật ký,
-   báo cáo, SLA, webhook, sao lưu, xác thực 2 lớp. Cài vào app bằng installFeatures(deps). */
+/* Business features: auto-assignment, automated messages, rules, macros, reminders, bookings, audit log,
+   reports, SLA, webhook, backup, two-factor. Installed into the app with installFeatures(deps). */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -13,14 +13,14 @@ export const STAGES = [['new', 'Mới'], ['quote', 'Đã báo giá'], ['deposit'
 const STAGE_KEYS = STAGES.map(([k]) => k);
 const BOOKING_STATUS = ['hold', 'deposit', 'paid', 'cancelled'];
 
-/* ----- Biến trong tin mẫu / tin tự động ----- */
+/* ----- Variables in templates / automated messages ----- */
 export function fillVars(text, { customerName = '', phone = '', agentName = '' } = {}) {
   const first = String(customerName).trim().split(/\s+/).slice(-1)[0] || '';
   const map = { 'tên khách': customerName, 'ten khach': customerName, 'tên': first, 'ten': first, 'sđt': phone, 'sdt': phone, 'nhân viên': agentName, 'nhan vien': agentName };
   return String(text).replace(/\{([^{}]{1,20})\}/g, (m, k) => (k.toLowerCase() in map ? map[k.toLowerCase()] : m));
 }
 
-/* ----- Giờ làm việc (theo múi giờ Việt Nam) ----- */
+/* ----- Business hours (Vietnam time) ----- */
 function vnMinutes(t = Date.now()) {
   const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t));
   return (Number(p.find((x) => x.type === 'hour').value) % 24) * 60 + Number(p.find((x) => x.type === 'minute').value);
@@ -31,7 +31,7 @@ export function isAfterHours(cfg, t = Date.now()) {
   return a <= b ? !(n >= a && n < b) : !(n >= a || n < b);
 }
 
-/* ----- Xác thực 2 lớp (TOTP, RFC 6238) ----- */
+/* ----- Two-factor authentication (TOTP, RFC 6238) ----- */
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export const newTotpSecret = () => {
   const b = crypto.randomBytes(20); let bits = '', out = '';
@@ -59,7 +59,7 @@ export function verifyTotp(secret, code, t = Date.now()) {
 }
 export const totpNow = (secret) => totpAt(secret, Math.floor(Date.now() / 30000));
 
-/* ----- Webhook ra ngoài (chỉ http/https, không gọi địa chỉ nội bộ) ----- */
+/* ----- Outbound webhook (http/https only, never internal addresses) ----- */
 export function safeWebhookUrl(u) {
   try {
     const x = new URL(u);
@@ -73,7 +73,7 @@ export function safeWebhookUrl(u) {
 
 const csvCell = (v) => {
   let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // chống chèn công thức khi mở bằng Excel
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // guard against formula injection when opened in Excel
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const csv = (rows) => '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -91,7 +91,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     return conv;
   };
 
-  /* ----- Cài đặt ----- */
+  /* ----- Settings ----- */
   app.get('/api/settings', auth, need('admin', 'manager'), (_req, res) => res.json({ settings: core.getSettings() }));
   app.put('/api/settings', auth, need('admin'), (req, res) => {
     const b = req.body || {}, cur = core.getSettings();
@@ -111,13 +111,13 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
     if (Array.isArray(b.hide_phone_roles)) core.setSetting('hide_phone_roles', b.hide_phone_roles.filter((r) => ['manager', 'agent'].includes(r)));
     const now2 = core.getSettings(), L = { survey: 'Khảo sát hài lòng', auto_assign: 'Tự chia hội thoại', greeting: 'Tin chào', after_hours: 'Tin ngoài giờ', sla_minutes: 'Cảnh báo chờ quá (phút)', edit_minutes: 'Cho sửa tin (phút)', recall_minutes: 'Cho thu hồi tin (phút)', webhook_url: 'Webhook', hide_phone_roles: 'Ẩn số điện thoại với' };
-    const hideUrl = (u) => { try { return u ? new URL(u).origin + '/…' : '(trống)'; } catch { return '(đã đặt)'; } }; // địa chỉ webhook có thể chứa khóa bí mật: nhật ký chỉ ghi tên miền
+    const hideUrl = (u) => { try { return u ? new URL(u).origin + '/…' : '(trống)'; } catch { return '(đã đặt)'; } }; // a webhook URL may contain a secret: the log records only the domain
     const show = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? `${v.on ? 'Bật' : 'Tắt'}${v.start ? ` (${v.start}–${v.end})` : ''}${v.text ? ' · ' + v.text : ''}` : Array.isArray(v) ? v.join(', ') || '(không)' : v === '' ? '(trống)' : v);
     core.audit(req.user.id, 'settings', Object.keys(b).map((k) => L[k] || k).join(', '), Object.keys(L).filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(now2[k])).map((k) => ({ label: L[k], from: k === 'webhook_url' ? hideUrl(cur[k]) : show(cur[k]), to: k === 'webhook_url' ? hideUrl(now2[k]) : show(now2[k]) })));
     res.json({ settings: core.getSettings() });
   });
 
-  /* ----- Xem trước liên kết ----- */
+  /* ----- Link preview ----- */
   const lpHits = new Map();
   app.get('/api/link-preview', auth, wrap(async (req, res) => {
     const url = str(req.query.url, 500);
@@ -128,8 +128,8 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     try { res.json({ preview: await linkPreview(url) }); } catch { res.status(404).json({ error: 'Không xem trước được link này' }); }
   }));
 
-  /* ----- Sửa / thu hồi tin nhân viên đã gửi ----- 
-     Chỉ kênh website (khách thấy thay đổi thật). Facebook/Zalo OA: chưa xác minh được API chính thức nên không cho. */
+  /* ----- Edit / recall messages sent by staff -----
+     Website channel (the customer sees the change) and Telegram. Facebook/Zalo OA: no verified official API, so not allowed. */
   function loadOwnOut(req, res, kind) {
     const msg = core.getMessage(Number(req.params.id));
     const conv = msg && core.getConversation(msg.conversation_id);
@@ -147,7 +147,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const ch = core.getChannel(conv.channel_id), cu = db.prepare('SELECT external_id FROM customers WHERE id = ?').get(conv.customer_id);
     webHub.emit(`${ch.key}:${cu.external_id}`, payload);
   };
-  // Telegram: đổi trên kênh trước, kênh từ chối thì giữ nguyên tin trong app.
+  // Telegram: change it on the channel first; if the channel refuses, keep the message in the app unchanged.
   async function onTelegram(res, f, method, extra = {}) {
     if (f.conv.channel_type !== 'telegram') return true;
     const token = core.getChannel(f.conv.channel_id).config.bot_token;
@@ -181,14 +181,14 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     res.json({ message });
   }));
 
-  /* ----- Trạng thái nhân viên ----- */
+  /* ----- Staff status ----- */
   app.patch('/api/me/status', auth, (req, res) => {
     if (!['ready', 'busy', 'off'].includes(req.body.status)) return res.status(400).json({ error: 'Trạng thái không hợp lệ' });
     db.prepare('UPDATE users SET status = ? WHERE id = ?').run(req.body.status, req.user.id);
     res.json({ status: req.body.status });
   });
 
-  /* ----- Tự chia hội thoại: vòng tròn cho nhân viên đang online, sẵn sàng, còn chỗ ----- */
+  /* ----- Auto-assignment: round-robin over staff who are online, ready and have capacity ----- */
   const lastAssigned = new Map();
   function pickAgent(conv) {
     const online = new Set([...clients].filter((c) => c.ws.readyState === 1).map((c) => c.user.id));
@@ -200,7 +200,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     return ok[0] || null;
   }
 
-  /* ----- Gửi tin tự động (không tính là phản hồi đầu tiên của nhân viên) ----- */
+  /* ----- Send automated messages (not counted as a staff first reply) ----- */
   async function autoReply(conv, text) {
     const channel = core.getChannel(conv.channel_id);
     const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(conv.customer_id);
@@ -210,7 +210,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     core.addMessage(conv.id, { direction: 'out', text: body, userId: null, status: ok ? 'sent' : 'failed', auto: true });
   }
 
-  /* ----- Hành động dùng chung cho quy tắc và macro ----- */
+  /* ----- Actions shared by rules and macros ----- */
   function applyAction(conv, action, value, userId = null) {
     if (action === 'tag' && value) {
       const tags = [...new Set([...conv.tags, String(value).slice(0, 30)])].slice(0, 10);
@@ -231,7 +231,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
   }
 
-  /* ----- Đóng hội thoại website: mời khách chấm điểm (chỉ khi nhân viên đã trả lời từ lần chấm trước) ----- */
+  /* ----- Website conversation closed: invite the customer to rate it (only if staff replied since the last rating) ----- */
   core.bus.on('closed', (id) => {
     const conv = core.getConversation(id);
     if (!core.getSettings().survey.on || !conv || conv.channel_type !== 'web') return;
@@ -243,7 +243,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     webHub.emit(`${ch.key}:${cu.external_id}`, { type: 'survey' });
   });
 
-  /* ----- Khi có tin khách: quy tắc từ khóa, tự chia, tin tự động, webhook ----- */
+  /* ----- On a customer message: keyword rules, auto-assign, automated messages, webhook ----- */
   core.bus.on('inbound', async ({ conversationId, message }) => {
     try {
       let conv = core.getConversation(conversationId);
@@ -279,7 +279,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     } catch (e) { console.error('inbound hook:', e.message); }
   });
 
-  /* ----- Nhắc tên (@tên_đăng_nhập) trong ghi chú nội bộ ----- */
+  /* ----- Mentions (@username) in internal notes ----- */
   core.bus.on('message', ({ conversationId, message }) => {
     if (message.direction !== 'note' || !message.text) return;
     const names = [...message.text.matchAll(/@([a-z0-9._-]{3,40})/gi)].map((m) => m[1].toLowerCase());
@@ -292,7 +292,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
   });
 
-  /* ----- Quy tắc & macro ----- */
+  /* ----- Rules and macros ----- */
   app.get('/api/rules', auth, need('admin', 'manager'), (_req, res) => res.json({ rules: db.prepare('SELECT * FROM rules ORDER BY id').all() }));
   app.post('/api/rules', auth, need('admin', 'manager'), (req, res) => {
     const keyword = str(req.body.keyword, 60), action = req.body.action, value = str(req.body.value, 60);
@@ -339,7 +339,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     res.json({ conversation: core.getConversation(conv.id) });
   }));
 
-  /* ----- Nhắc việc ----- */
+  /* ----- Reminders ----- */
   app.get('/api/conversations/:id/reminders', auth, (req, res) => {
     const conv = convOf(req, res, req.params.id); if (!conv) return;
     res.json({ reminders: db.prepare('SELECT * FROM reminders WHERE conversation_id = ? AND done = 0 ORDER BY due_at').all(conv.id) });
@@ -371,7 +371,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
   }, 15000).unref();
 
-  /* ----- Booking ----- */
+  /* ----- Bookings ----- */
   const bookingBody = (b, cur = {}) => ({
     tour: str(b.tour ?? cur.tour, 120), depart_date: str(b.depart_date ?? cur.depart_date, 20),
     people: Math.max(1, Math.min(999, Number(b.people ?? cur.people ?? 1) || 1)),
@@ -423,16 +423,16 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       ...rows.map((b) => [b.customer, core.phoneHidden(req.user) ? core.maskPhone(b.phone) : b.phone, b.tour, b.depart_date, b.people, b.amount, b.deposit, st[b.status] || b.status, b.staff || '', b.note])]));
   });
 
-  /* ----- Nhật ký ----- */
+  /* ----- Audit log ----- */
   app.get('/api/audit', auth, need('admin'), (_req, res) => {
     res.json({ items: db.prepare('SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200').all().map((a) => ({ ...a, changes: JSON.parse(a.changes || '[]') })) });
   });
 
-  /* ----- Báo cáo theo nhân viên ----- */
+  /* ----- Per-agent report ----- */
   function agentReport(days) {
     const since = Date.now() - days * DAY;
     const users = db.prepare("SELECT id, name FROM users WHERE active = 1").all();
-    const waits = core.replyWaits().filter((w) => w.at >= since); // tính cho người đã trả lời, không phải người đang phụ trách
+    const waits = core.replyWaits().filter((w) => w.at >= since); // credited to whoever replied, not the current assignee
     const minutes = (list) => (list.length ? Math.round(list.reduce((a, w) => a + w.wait, 0) / list.length / 60000) : null);
     const convs = db.prepare('SELECT id, assignee_id, status, last_message_at FROM conversations WHERE assignee_id IS NOT NULL').all();
     const outMap = new Map(db.prepare("SELECT user_id, COUNT(*) AS n FROM messages WHERE direction = 'out' AND user_id IS NOT NULL AND created_at >= ? GROUP BY user_id").all(since).map((r) => [r.user_id, r.n]));
@@ -456,7 +456,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       ...agentReport(days).map((a) => [a.name, a.open, a.closed, a.sent, a.avg_first_reply_min ?? '', a.avg_reply_min ?? ''])]));
   });
 
-  /* ----- Cảnh báo SLA cho quản lý (mỗi lượt khách nhắn chỉ báo một lần) ----- */
+  /* ----- SLA alerts for managers (one alert per customer turn) ----- */
   setInterval(() => {
     const sla = core.getSettings().sla_minutes;
     const rows = db.prepare(`SELECT c.id FROM conversations c WHERE c.status = 'open' AND c.snooze_until < ? AND c.last_message_at < ?
@@ -472,7 +472,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     }
   }, 60000).unref();
 
-  /* ----- Hội thoại liên quan (cùng số điện thoại) ----- */
+  /* ----- Related conversations (same phone number) ----- */
   app.get('/api/conversations/:id/related', auth, (req, res) => {
     const conv = convOf(req, res, req.params.id); if (!conv) return;
     if (!conv.phone || core.phoneHidden(req.user)) return res.json({ related: [] });
@@ -482,7 +482,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       .map((c) => ({ id: c.id, customer_name: c.customer_name, channel_type: c.channel_type, channel_name: c.channel_name, unverified: !!(c.phone_self || conv.phone_self), last_text: c.last_text, last_message_at: c.last_message_at })) });
   });
 
-  /* ----- Xác thực 2 lớp (TOTP) ----- */
+  /* ----- Two-factor authentication (TOTP) ----- */
   app.post('/api/me/2fa/setup', auth, (req, res) => {
     const secret = newTotpSecret();
     db.prepare('UPDATE users SET totp_pending = ? WHERE id = ?').run(secret, req.user.id);
@@ -503,7 +503,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     res.json({ ok: true });
   });
 
-  /* ----- Sao lưu tự động (mỗi ngày một bản, giữ 7 bản) ----- */
+  /* ----- Automatic backup (one per day, keep 7) ----- */
   function backup() {
     try {
       const dir = path.join(DATA_DIR, 'backups'); fs.mkdirSync(dir, { recursive: true });

@@ -1,4 +1,4 @@
-/* Từ điển tiếng Anh. Khóa = câu tiếng Việt gốc trong mã (xem public/i18n.js). Thiếu khóa → hiện tiếng Việt. scripts/check-i18n.js bắt thiếu khóa. */
+/* English dictionary. Key = the original Vietnamese sentence in the code (see public/i18n.js). Missing key → Vietnamese is shown. scripts/check-i18n.js catches missing keys. */
 window.EN = {
  "Chọn…": "Select…",
  "Phiên đăng nhập đã hết hạn": "Your session has expired",

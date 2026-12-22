@@ -3,19 +3,19 @@ import { db, now } from './db.js';
 import * as core from './core.js';
 
 /**
- * Kết nối kênh bằng đăng nhập (giống Bizfly): chọn nền tảng → chuyển sang Facebook/Zalo → đồng ý chia sẻ → quay lại chọn Trang/OA.
+ * Connect a channel by signing in (like Bizfly): pick a platform → go to Facebook/Zalo → agree to share → come back and pick the Page/OA.
  *
- * Cần MỘT lần thiết lập: tạo ứng dụng (Meta for Developers / Zalo for Developers) rồi nhập App ID + App Secret vào
- * Cài đặt → Kênh kết nối. Sau đó mỗi lần thêm Trang hoặc OA chỉ là bấm đăng nhập.
- * Ứng dụng ở chế độ phát triển dùng được ngay cho tài khoản quản trị/tester của chính ứng dụng; muốn cho người ngoài
- * (khách hàng khác) kết nối thì phải gửi duyệt ứng dụng (App Review) với Meta / Zalo.
+ * ONE-time setup: create an app (Meta for Developers / Zalo for Developers), then enter App ID + App Secret in
+ * Settings → Channels. After that, adding a Page or OA is just signing in.
+ * An app in development mode works right away for its own admins/testers; letting outsiders
+ * (other customers) connect requires App Review by Meta / Zalo.
  */
 
 const FB_VERSION = 'v21.0';
 const FB_SCOPES = 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement';
 const TTL = 10 * 60 * 1000;
 
-/* ---------- Thông tin ứng dụng nền tảng ---------- */
+/* ---------- Platform app credentials ---------- */
 
 const ENV = {
   facebook: { app_id: 'FB_APP_ID', app_secret: 'FB_APP_SECRET' },
@@ -36,7 +36,7 @@ function savePlatform(type, cfg) {
 
 const isReady = (type, cfg) => !!(cfg.app_id && cfg.app_secret);
 
-/* ---------- Trạng thái tạm (state OAuth, danh sách Trang chờ chọn) ---------- */
+/* ---------- Temporary state (OAuth state, Pages awaiting selection) ---------- */
 
 const pending = new Map(); // id → { kind: 'state'|'pick', userId, ... , exp }
 function put(obj) {
@@ -52,7 +52,7 @@ function take(id, kind, { keep = false } = {}) {
 }
 setInterval(() => { for (const [k, v] of pending) if (v.exp < Date.now()) pending.delete(k); }, 60000).unref();
 
-/* ---------- Gọi API ---------- */
+/* ---------- API calls ---------- */
 
 async function getJson(url, init = {}) {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
@@ -62,7 +62,7 @@ async function getJson(url, init = {}) {
 
 const fbErr = (r) => r.data?.error?.message || `Facebook trả về ${r.status}`;
 
-/** Đăng ký nhận tin nhắn của Trang về webhook của ứng dụng. */
+/** Subscribe the Page's messages to the app webhook. */
 export async function subscribePage(pageId, pageToken) {
   const r = await getJson(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(pageId)}/subscribed_apps`, {
     method: 'POST',
@@ -72,7 +72,7 @@ export async function subscribePage(pageId, pageToken) {
   return r.ok && r.data.success !== false ? null : fbErr(r);
 }
 
-/* ---------- Zalo: làm mới token định kỳ ---------- */
+/* ---------- Zalo: periodic token refresh ---------- */
 
 async function zaloToken(form) {
   const p = getPlatform('zalo');
@@ -85,7 +85,7 @@ async function zaloToken(form) {
   return { access_token: r.data.access_token, refresh_token: r.data.refresh_token, expires_at: now() + (Number(r.data.expires_in) || 3600) * 1000 };
 }
 
-/** Access token Zalo sống ngắn; refresh token dùng một lần nên phải lưu cái mới ngay. */
+/** Zalo access tokens are short-lived; refresh tokens are single-use, so save the new one immediately. */
 export async function refreshZaloTokens() {
   const rows = db.prepare("SELECT id, config FROM channels WHERE type = 'zalo' AND active = 1").all();
   for (const row of rows) {
@@ -100,12 +100,12 @@ export async function refreshZaloTokens() {
   }
 }
 
-/* ---------- Đường dẫn HTTP ---------- */
+/* ---------- HTTP routes ---------- */
 
 export function installConnect(app, { auth, need, str, baseUrl, createChannel, telegramConnect }) {
   const secretMask = (v) => (v ? '••••' + String(v).slice(-4) : '');
 
-  /** Thông tin cần nhập vào bảng điều khiển của Meta/Zalo (hiển thị để sao chép). */
+  /** Values to paste into the Meta/Zalo console (shown for copying). */
   app.get('/api/platforms', auth, need('admin'), (req, res) => {
     const base = baseUrl(req);
     const out = {};
@@ -138,7 +138,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     res.json({ ok: true });
   });
 
-  /** Bước 1: tạo địa chỉ đăng nhập của nền tảng. Trình duyệt sẽ chuyển sang đó. */
+  /** Step 1: build the platform's sign-in URL. The browser is redirected there. */
   app.post('/api/connect/:type/start', auth, need('admin'), (req, res) => {
     const type = req.params.type;
     if (!['facebook', 'zalo'].includes(type)) return res.status(400).json({ error: 'Nền tảng này không kết nối bằng đăng nhập' });
@@ -158,7 +158,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     res.json({ url });
   });
 
-  /** Bước 2: nền tảng gọi lại kèm mã. Đổi lấy token rồi chuyển về app để chọn Trang/OA. */
+  /** Step 2: the platform calls back with a code. Exchange it for a token, then return to the app to pick the Page/OA. */
   const back = (res, q) => res.redirect(`/?${new URLSearchParams(q)}`);
   const callback = (type, run) => app.get(`/oauth/${type}/callback`, async (req, res) => {
     const st = take(req.query.state, 'state');
@@ -166,7 +166,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     if (req.query.error || !req.query.code) return back(res, { connect_error: 'Bạn đã hủy hoặc không cấp quyền' });
     try {
       const items = await run(req, st);
-      if (!items.length) return back(res, { connect_error: type === 'facebook' ? 'Không tìm thấy Trang nào bạn quản lý (hoặc chưa tích chọn Trang khi cấp quyền)' : 'Không lấy được thông tin OA' }); // i18n: hai khóa đều có trong từ điển
+      if (!items.length) return back(res, { connect_error: type === 'facebook' ? 'Không tìm thấy Trang nào bạn quản lý (hoặc chưa tích chọn Trang khi cấp quyền)' : 'Không lấy được thông tin OA' }); // i18n: both keys are in the dictionary
       back(res, { connect: put({ kind: 'pick', type, userId: st.userId, items }) });
     } catch (e) {
       console.error(`[${type}] kết nối lỗi:`, e.message);
@@ -180,7 +180,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     const g = (path, params) => getJson(`https://graph.facebook.com/${FB_VERSION}/${path}?${new URLSearchParams(params)}`);
     const short = await g('oauth/access_token', { client_id: p.app_id, client_secret: p.app_secret, redirect_uri: redirect, code: req.query.code });
     if (!short.data.access_token) throw new Error(fbErr(short));
-    // Đổi sang token dài hạn: Page token lấy từ đó không hết hạn.
+    // Exchange for a long-lived token: Page tokens obtained from it do not expire.
     const long = await g('oauth/access_token', { grant_type: 'fb_exchange_token', client_id: p.app_id, client_secret: p.app_secret, fb_exchange_token: short.data.access_token });
     const userToken = long.data.access_token || short.data.access_token;
     const items = [];
@@ -203,7 +203,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     return [{ id, name: info.data?.data?.name || `Zalo OA ${id}`, ...t }];
   });
 
-  /** Bước 3a: app hỏi có gì chờ chọn (không trả token ra trình duyệt). */
+  /** Step 3a: the app asks what is awaiting selection (tokens are never sent to the browser). */
   app.get('/api/connect/pending/:id', auth, need('admin'), (req, res) => {
     const p = take(req.params.id, 'pick', { keep: true });
     if (!p || p.userId !== req.user.id) return res.status(404).json({ error: 'Phiên kết nối đã hết hạn, hãy thử lại' });
@@ -211,7 +211,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     res.json({ type: p.type, items: p.items.map((i) => ({ id: i.id, name: i.name, connected: have.has(i.id) })) });
   });
 
-  /** Bước 3b: tạo (hoặc cập nhật) kênh cho các Trang/OA được chọn. */
+  /** Step 3b: create (or update) channels for the chosen Pages/OAs. */
   app.post('/api/connect/pending/:id', auth, need('admin'), async (req, res) => {
     const p = take(req.params.id, 'pick', { keep: true });
     if (!p || p.userId !== req.user.id) return res.status(404).json({ error: 'Phiên kết nối đã hết hạn, hãy thử lại' });
@@ -236,7 +236,7 @@ export function installConnect(app, { auth, need, str, baseUrl, createChannel, t
     res.json({ results });
   });
 
-  /** Telegram: dán token của bot (BotFather), app tự đăng ký webhook. */
+  /** Telegram: paste the bot token (BotFather); the app registers the webhook itself. */
   app.post('/api/connect/telegram', auth, need('admin'), async (req, res) => {
     try {
       const out = await telegramConnect(req, str(req.body.token, 200));

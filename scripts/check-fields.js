@@ -1,9 +1,9 @@
-// RATCHET: mọi ô nhập (input/select/textarea) phải có id hoặc name.
-// Chrome DevTools báo "A form field element should have an id or name attribute" và trình duyệt
-// không tự điền form đúng nếu thiếu. Ngưỡng cho phép = 0, chỉ được giảm, không được tăng.
+// RATCHET: every field (input/select/textarea) must have an id or name.
+// Chrome DevTools reports "A form field element should have an id or name attribute" and the browser
+// cannot autofill forms correctly without it. Allowed threshold = 0; it may only go down, never up.
 //
-// Quét: (1) thẻ trong file .html  (2) lời gọi h('input'|'select'|'textarea', {...}) trong public/*.js
-// (3) document.createElement('input'|...) (phải tự gán .name/.id ngay sau đó, nếu không sẽ bị báo).
+// Scans: (1) tags in .html files  (2) h('input'|'select'|'textarea', {...}) calls in public/*.js
+// (3) document.createElement('input'|...) (must assign .name/.id right after, otherwise it is reported).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,14 +18,14 @@ const nativeSelect = [];
 const NO_AC_TYPES = /type\s*[:=]\s*['"](checkbox|radio|file|hidden|submit|button|range|color)['"]/;
 const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 
-/** Trả về chỉ phần "cấp 1" của object literal (bỏ nội dung lồng nhau, chuỗi) để tìm khóa id/name chính xác. */
+/** Return only the "top level" of an object literal (nested content and strings removed) to find the id/name keys precisely. */
 function topLevel(text, start) {
   let depth = 0, out = '', i = start, quote = null;
   for (; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
       if (ch === '\\') { i++; continue; }
-      if (quote === '`' && ch === '$' && text[i + 1] === '{') { // ${...} trong template string
+      if (quote === '`' && ch === '$' && text[i + 1] === '{') { // ${...} inside a template string
         let d = 1; i += 2;
         while (i < text.length && d) { if (text[i] === '{') d++; else if (text[i] === '}') d--; i++; }
         i--; continue;

@@ -1,7 +1,7 @@
-// Đặt lại mật khẩu từ máy chủ (khi quản trị viên bị khóa ngoài). Dùng:
-//   npm run reset-password -- <tên đăng nhập> [mật khẩu mới]
-// Không nhập mật khẩu thì tạo ngẫu nhiên và in ra. Cần đặt DATA_DIR giống lúc chạy server nếu bạn có đặt.
-// Đăng xuất mọi phiên đang mở của tài khoản đó. Nên đổi lại mật khẩu sau khi vào được.
+// Reset a password from the server (when the admin is locked out). Usage:
+//  npm run reset-password -- <username> [new password]
+// Without a password a random one is generated and printed. Set DATA_DIR as the server uses it, if you set one.
+// Signs out every open session of that account. Change the password again once you are back in.
 import crypto from 'node:crypto';
 import { db } from '../server/db.js';
 import { hashPassword } from '../server/core.js';

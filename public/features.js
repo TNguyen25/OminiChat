@@ -1,16 +1,16 @@
 'use strict';
-/* Giao diện các tính năng nghiệp vụ. Dùng lại thành phần của app.js (h, api, section, srow, frow, dropdown, pageShell...).
-   Nạp sau app.js; app.js gọi vào các hàm ở đây qua typeof-check. */
+/* UI for the business features. Reuses app.js components (h, api, section, srow, frow, dropdown, pageShell...).
+   Loaded after app.js; app.js calls into these functions behind typeof checks. */
 
 const STAGES = [['new', tr('Mới')], ['quote', tr('Đã báo giá')], ['deposit', tr('Đã cọc')], ['won', tr('Đã chốt')], ['lost', tr('Không chốt')]];
 const BOOKING_ST = [['hold', tr('Giữ chỗ')], ['deposit', tr('Đã cọc')], ['paid', tr('Đã thanh toán')], ['cancelled', tr('Đã hủy')]];
 const money = (n) => tr(`{v1} đ`, { v1: new Intl.NumberFormat(LANG === 'en' ? 'en-US' : 'vi-VN').format(n || 0) });
 const stageName = (k) => (STAGES.find(([x]) => x === k) || [, tr('Mới')])[1];
 
-/** Điền biến trong tin mẫu: {tên khách} {tên} {sđt} {nhân viên}. Biến lạ giữ nguyên. */
+/** Fill template variables: {tên khách} {tên} {sđt} {nhân viên}. Unknown variables are left as is. */
 function fillTpl(text, c) {
   const first = String(c?.customer_name || '').trim().split(/\s+/).slice(-1)[0] || '';
-  const map = { 'tên khách': c?.customer_name || '', 'tên': first, 'sđt': c?.phone || '', 'nhân viên': S.me?.name || '' }; // i18n-ok: tên biến trong tin mẫu là dữ liệu người dùng gõ, không dịch
+  const map = { 'tên khách': c?.customer_name || '', 'tên': first, 'sđt': c?.phone || '', 'nhân viên': S.me?.name || '' }; // i18n-ok: template variable names are user-typed data, not translated
   return String(text).replace(/\{([^{}]{1,20})\}/g, (m, k) => (k.toLowerCase() in map ? map[k.toLowerCase()] : m));
 }
 
@@ -18,7 +18,7 @@ const text = (name, value = '', ph = '', extra = {}) => h('input', { autocomplet
 const sw = (name, on, onchange) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', name: name, checked: !!on, onchange }), h('i'));
 const hhmm = (name, v) => h('input', { type: 'time', name: name, value: v, autocomplete: 'off', class: 'timein' });
 
-/* ---------- Cài đặt: Tự động hóa (admin) ---------- */
+/* ---------- Settings: Automation (admin) ---------- */
 
 function automationCard() {
   const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, tr('Đang tải…')));
@@ -72,7 +72,7 @@ function automationCard() {
   return box;
 }
 
-/* ---------- Cài đặt: Quy tắc & macro (admin, quản lý) ---------- */
+/* ---------- Settings: Rules and macros (admin, manager) ---------- */
 
 function rulesCard() {
   const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, tr('Đang tải…')));
@@ -128,7 +128,7 @@ function rulesCard() {
   return box;
 }
 
-/* ---------- Cài đặt: Nhật ký (admin) ---------- */
+/* ---------- Settings: Audit log (admin) ---------- */
 
 function auditCard() {
   const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, tr('Đang tải…')));
@@ -147,7 +147,7 @@ function auditCard() {
   return box;
 }
 
-/* ---------- Gắn vào Cài đặt ---------- */
+/* ---------- Hook into Settings ---------- */
 
 SUBS.automation = [tr('Tự động hóa'), 'sliders-horizontal', () => automationCard()];
 SUBS.rules = [tr('Quy tắc & macro'), 'zap', () => rulesCard()];
@@ -160,7 +160,7 @@ function settingsLinks(link) {
   return out;
 }
 
-/* ---------- Tài khoản: trạng thái, không làm phiền, xác thực 2 lớp ---------- */
+/* ---------- Account: status, do not disturb, two-factor ---------- */
 
 const DND_KEY = 'omnichat_dnd';
 const dndCfg = () => { try { return JSON.parse(localStorage.getItem(DND_KEY) || 'null') || { on: false, start: '22:00', end: '07:00' }; } catch { return { on: false, start: '22:00', end: '07:00' }; } };
@@ -212,7 +212,7 @@ SUBS.account[2] = () => {
   return base;
 };
 
-/* ---------- Báo cáo theo nhân viên (Tổng quan) ---------- */
+/* ---------- Per-agent report (Dashboard) ---------- */
 
 function reportCard() {
   if (S.me.role === 'agent') return null;
@@ -228,17 +228,17 @@ function reportCard() {
   return box;
 }
 
-/* ---------- Bảng thông tin khách: giai đoạn, chuyến đi, nhắc việc, booking, macro, liên quan ---------- */
+/* ---------- Customer info panel: stage, trip, reminders, bookings, macros, related ---------- */
 
 function infoExtras(box, c) {
   const closeBtn = box.lastElementChild;
-  // Mỗi khối thuộc một cụm (hoặc màn đầu 'root'); chỉ khối của màn đang mở được hiện.
+  // Each block belongs to a group (or the first screen, 'root'); only blocks of the open screen are shown.
   const put = (node, key) => { node.dataset.g = key; node.hidden = key !== (S.infoSub || 'root'); box.insertBefore(node, closeBtn); };
   const summary = (key, value) => { const el = box.querySelector(`[data-sum="${key}"]`); if (el) el.textContent = value; };
   const alive = () => S.active === c.id && box.isConnected;
   const isec = (title, ...kids) => h('div', { class: 'sgroup' }, h('h2', { class: 'stitle' }, title), h('div', { class: 'isec stack' }, ...kids));
 
-  // Giai đoạn + thông tin chuyến đi
+  // Stage + trip details
   const f = c.fields || {};
   const stage = dropdown({ name: 'stage', value: c.stage || 'new', options: STAGES });
   const fld = Object.fromEntries([['people', tr('Số người'), tr('4 người lớn, 1 trẻ em')], ['date', tr('Ngày đi'), '25/12/2026'], ['budget', tr('Ngân sách'), tr('20 triệu')], ['destination', tr('Điểm đến'), tr('Đà Nẵng')]]
@@ -254,7 +254,7 @@ function infoExtras(box, c) {
       } catch (x) { fail(x); }
     } }, icon('check'), tr('Lưu chuyến đi'))), 'trip');
 
-  // Thao tác nhanh (macro)
+  // Quick actions (macros)
   const macroBox = h('div', { class: 'sgroup' });
   put(macroBox, 'root');
   api('/macros').then(({ macros }) => {
@@ -264,7 +264,7 @@ function infoExtras(box, c) {
     } }, icon('zap'), m.name)))));
   }).catch(() => macroBox.remove());
 
-  // Nhắc việc
+  // Reminders
   const remBox = h('div', { class: 'sgroup' });
   put(remBox, 'rem');
   const drawRem = async () => {
@@ -286,7 +286,7 @@ function infoExtras(box, c) {
   };
   drawRem().catch(() => remBox.remove());
 
-  // Booking
+  // Bookings
   const bkBox = h('div', { class: 'sgroup' });
   put(bkBox, 'booking');
   const drawBk = async () => {
@@ -311,7 +311,7 @@ function infoExtras(box, c) {
   };
   drawBk().catch(() => bkBox.remove());
 
-  // Cùng khách ở kênh khác (cùng số điện thoại)
+  // Same customer on another channel (same phone number)
   api(`/conversations/${c.id}/related`).then(({ related }) => {
     if (!alive() || !related.length) return;
     put(isec(tr('Cùng khách (cùng số điện thoại)'), ...(related.some((r) => r.unverified) ? [h('p', { class: 'note' }, tr('Có số do khách tự nhập, chưa xác minh. Hãy hỏi lại trước khi coi là cùng một người.'))] : []), ...related.map((r) => h('button', { type: 'button', class: 'srow link', onclick: () => openConv(r.id) },
@@ -319,7 +319,7 @@ function infoExtras(box, c) {
   }).catch(() => {});
 }
 
-/* ---------- Sự kiện realtime: nhắc việc, nhắc tên, quá hạn phản hồi ---------- */
+/* ---------- Realtime events: reminders, mentions, overdue replies ---------- */
 
 function featureEvent(ev) {
   if (ev.type === 'reminder') { toast(tr(`Nhắc việc: {customer_name} · {text}`, { customer_name: ev.conversation.customer_name, text: ev.reminder.text })); beep(); return true; }
@@ -328,7 +328,7 @@ function featureEvent(ev) {
   return false;
 }
 
-/* ---------- Phím tắt (máy tính) ---------- */
+/* ---------- Keyboard shortcuts (desktop) ---------- */
 
 document.addEventListener('keydown', (e) => {
   if (!S.me || S.view !== 'chats' || e.altKey) return;
@@ -342,7 +342,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '/' && S.active) { e.preventDefault(); document.getElementById('ta')?.focus(); }
 });
 
-/* ---------- Cuộn bằng chuột giữa (máy tính): bấm chuột giữa rồi kéo lên/xuống, càng xa điểm bấm càng nhanh ---------- */
+/* ---------- Middle-click scrolling (desktop): press the middle button and drag up/down; the farther from the press point, the faster ---------- */
 
 (() => {
   let st = null;
@@ -367,13 +367,13 @@ document.addEventListener('keydown', (e) => {
     st.raf = requestAnimationFrame(tick);
   });
   document.addEventListener('mousemove', (e) => { if (st) st.y = e.clientY; });
-  document.addEventListener('mouseup', (e) => { if (st && e.button === 1 && Math.abs(e.clientY - st.y0) > 12) stop(); }); // kéo rồi thả = dừng; bấm rồi thả = giữ chế độ cuộn
+  document.addEventListener('mouseup', (e) => { if (st && e.button === 1 && Math.abs(e.clientY - st.y0) > 12) stop(); }); // drag and release = stop; press and release = stay in scroll mode
   document.addEventListener('keydown', (e) => { if (st && e.key === 'Escape') stop(); }, true);
   window.addEventListener('blur', stop);
   document.addEventListener('wheel', stop, { passive: true });
 })();
 
-/* ---------- Bảng tin hội thoại (như "Bảng tin nhóm" của Zalo): tin ghim + ghi chú nội bộ ---------- */
+/* ---------- Conversation board (like Zalo's group board): pinned messages + internal notes ---------- */
 
 function openBoard() {
   const c = byId(S.active); if (!c) return;
@@ -398,16 +398,16 @@ function openBoard() {
   draw();
 }
 
-/* ---------- Xem trước liên kết (như Zalo): khi dán link vào ô soạn và trong bong bóng tin ---------- */
+/* ---------- Link preview (like Zalo): when a link is pasted into the composer and inside message bubbles ---------- */
 
 const URL_RE = /https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/gi;
-const lpCache = new Map(); // url → Promise<preview|null> (không gọi lại cùng một link)
+const lpCache = new Map(); // url → Promise<preview|null> (the same link is not requested twice)
 const lpDismissed = new Set();
 function fetchPreview(url) {
   if (!lpCache.has(url)) lpCache.set(url, api('/link-preview?url=' + encodeURIComponent(url)).then((r) => r.preview).catch(() => null));
   return lpCache.get(url);
 }
-/** Biến link trong văn bản thành liên kết bấm được (mở tab mới, không lộ trang gốc). */
+/** Turn links in text into clickable ones (new tab, referrer not exposed). */
 function linkNodes(text) {
   const out = []; let last = 0;
   for (const m of String(text).matchAll(URL_RE)) {

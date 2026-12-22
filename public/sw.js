@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'omnichat-v78';
+const VERSION = 'omnichat-v79';
 const SHELL = ['/', '/tokens.css', '/fonts.css', '/app.css', '/app.js', '/features.js', '/icon-set.js', '/i18n.js', '/flags/gb.svg', '/flags/vn.svg', '/i18n-en.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-// Mạng trước, cache dự phòng (giúp mở được app khi mất mạng). Không bao giờ cache API.
+// Network first, cache as fallback (lets the app open offline). Never cache the API.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
@@ -27,10 +27,10 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let data = {};
-  try { data = e.data ? e.data.json() : {}; } catch { /* bỏ qua */ }
+  try { data = e.data ? e.data.json() : {}; } catch { /* ignore */ }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    // Đang mở app và nhìn thấy thì không cần thông báo hệ thống.
+    // The app is open and visible: no system notification needed.
     if (wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
     await self.registration.showNotification(data.title || 'Tin nhắn mới', {
       body: data.body || '',

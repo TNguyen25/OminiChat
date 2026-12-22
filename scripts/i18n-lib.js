@@ -1,7 +1,7 @@
-// Bộ quét chuỗi tiếng Việt trong mã JS (bỏ qua chú thích, regex). Dùng cho scripts/i18n-wrap.js và scripts/check-i18n.js.
+// Scanner for Vietnamese strings in JS code (skips comments and regexes). Used by scripts/check-i18n.js.
 export const VI = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
 
-/** Trả về các literal chuỗi/template: { start, end, kind: 'q'|'t', raw, parts? , line, inCall } */
+/** Return the string/template literals: { start, end, kind: 'q'|'t', raw, parts? , line, inCall } */
 export function scan(src) {
   const out = [];
   let i = 0, line = 1, prev = '';
@@ -9,7 +9,7 @@ export function scan(src) {
   let prevWord = '';
   const lines = (s) => { for (const c of s) if (c === '\n') line++; };
   function readTemplate(start) {
-    // trả về { end, parts: [text|{expr}] }
+    // returns { end, parts: [text|{expr}] }
     let j = start + 1, text = '', parts = [];
     while (j < src.length) {
       const c = src[j];
@@ -49,7 +49,7 @@ export function scan(src) {
       const { end, parts } = readTemplate(i);
       const lit = { start: i, end, kind: 't', parts, line, raw: src.slice(i + 1, end - 1) };
       out.push(lit);
-      // các biểu thức lồng nhau cũng có thể chứa chuỗi
+      // nested expressions may contain strings too
       for (const p of parts) if (typeof p !== 'string') for (const inner of scan(p.expr)) out.push({ ...inner, nested: true, ctx: inner.ctx ?? p.expr, line: line + inner.line - 1 });
       lines(src.slice(i, end)); i = end; prev = 'x'; prevWord = ''; continue;
     }

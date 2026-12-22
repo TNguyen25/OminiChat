@@ -1,4 +1,4 @@
-// RATCHET: ảnh tải lười (loading=lazy) phải có width và height rõ ràng để không giật bố cục (CLS). Ngưỡng = 0.
+// RATCHET: lazy images (loading=lazy) must have explicit width and height to avoid layout shift (CLS). Threshold = 0.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ const lineOf = (t, i) => t.slice(0, i).split('\n').length;
 for (const file of fs.readdirSync(pub)) {
   if (!/\.(js|html)$/.test(file) || file === 'icon-set.js') continue;
   const text = fs.readFileSync(path.join(pub, file), 'utf8');
-  // kiểu h('img', {...loading: 'lazy'...}) và kiểu img.loading = 'lazy'
+  // the h('img', {...loading: 'lazy'...}) form and the img.loading = 'lazy' form
   for (const m of text.matchAll(/h\('img',\s*\{[^}]*loading:\s*'lazy'[^}]*\}|<img[^>]*loading="lazy"[^>]*>/g))
     if (!/width/.test(m[0]) || !/height/.test(m[0])) violations.push(`${file}:${lineOf(text, m.index)}  ${m[0].slice(0, 70)}`);
   for (const m of text.matchAll(/(\w+)\.loading\s*=\s*'lazy'/g)) {

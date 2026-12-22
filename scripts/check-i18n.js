@@ -1,8 +1,8 @@
-// RATCHET: đa ngôn ngữ đầy đủ. Ngưỡng = 0.
-//  1. Chuỗi tiếng Việt trong public/*.js phải đi qua tr('...') (trừ dòng có chú thích "i18n-ok").
-//  2. Mọi khóa tr('...') phải có bản dịch trong public/i18n-en.js.
-//  3. Mọi thông báo lỗi tiếng Việt do server trả (error: '...') cũng phải có bản dịch, vì app dịch lại ở trình duyệt.
-//  Dùng --list để in các khóa còn thiếu (JSON) khi viết từ điển.
+// RATCHET: complete multi-language support. Threshold = 0.
+//  1. Vietnamese strings in public/*.js must go through tr('...') (except lines with an "i18n-ok" comment).
+//  2. Every tr('...') key must have a translation in public/i18n-en.js.
+//  3. Every Vietnamese error message returned by the server (error: '...') needs a translation too, because the app translates it in the browser.
+//  Use --list to print the missing keys (JSON) when writing the dictionary.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -24,7 +24,7 @@ const keyOf = (l) => (l.kind === 'q' ? new Function(`return ${l.quote}${l.raw}${
 for (const file of fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.js') && !SKIP.has(f))) {
   const text = fs.readFileSync(path.join(root, 'public', file), 'utf8');
   for (const l of scan(text)) {
-    // Chữ Việt không dấu ("Ghim", "Xong") cũng phải qua tr(): nhận theo danh sách từ thường gặp.
+    // Vietnamese words without diacritics ("Ghim", "Xong") must also go through tr(): detected from a list of common words.
     const plain = /(^|\s)(ghim|xong|xem|chia|quay|thoai|khach|luu|xoa|huy)(\s|$)/i.test(staticText(l));
     if (l.kind === 'r' || !(hasVi(staticText(l)) || plain)) continue;
     const ctx = l.ctx ?? text;
@@ -39,7 +39,7 @@ for (const file of fs.readdirSync(path.join(root, 'public')).filter((f) => f.end
   }
 }
 
-// Lỗi server
+// Server errors
 for (const file of fs.readdirSync(path.join(root, 'server')).filter((f) => f.endsWith('.js'))) {
   const text = fs.readFileSync(path.join(root, 'server', file), 'utf8');
   for (const m of text.matchAll(/(?:error:|new Error\()\s*(['"])((?:\\.|(?!\1).)*)\1/g)) {

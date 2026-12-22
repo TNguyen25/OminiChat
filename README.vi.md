@@ -140,6 +140,8 @@ Mỗi ratchet có ngưỡng **0 vi phạm**; chỉ được giảm, không đư�
 | `check-images.js` | Ảnh `loading="lazy"` phải có `width` và `height` (tránh giật bố cục) |
 | `check-i18n.js` | Mọi chuỗi tiếng Việt trong `public/*.js` phải đi qua `tr()`, mọi khóa phải có bản dịch tiếng Anh, và mọi lỗi tiếng Việt do server trả đều phải có bản dịch. Dòng có `// i18n-ok` được miễn |
 
+Chú thích trong mã viết bằng **tiếng Anh**. Chuỗi giao diện vẫn dùng câu tiếng Việt làm khóa dịch.
+
 Cần icon mới: thêm tên Lucide vào `USED` trong `scripts/build-icons.js` rồi `npm run icons`.
 
 ## Giao diện

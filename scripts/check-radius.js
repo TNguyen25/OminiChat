@@ -1,5 +1,5 @@
-// RATCHET: bo góc toàn app theo MỘT thang (public/tokens.css). Cấm viết số px trực tiếp cho border-radius.
-// Cho phép: var(--r-xs|s|m|full), 0, 50% (hình tròn), inherit. Ngưỡng = 0.
+// RATCHET: all corner radii follow ONE scale (public/tokens.css). Raw px for border-radius is forbidden.
+// Allowed: var(--r-xs|s|m|full), 0, 50% (circles), inherit. Threshold = 0.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +19,9 @@ for (const file of fs.readdirSync(pub)) {
   }
 }
 
-// Bo góc LỒNG NHAU: khối nằm trong thẻ/hộp thoại (đã bo --r-m) phải bo nhỏ hơn (--r-s), nếu không hai lớp bo bằng nhau trông lệch
-// (quy tắc đồng tâm: bo trong = bo ngoài - khoảng đệm). Chỉ các "bề mặt cấp trên" dưới đây mới được dùng --r-m.
-// Thêm bề mặt mới dùng --r-m = thêm vào danh sách này một cách có chủ ý (nó KHÔNG được nằm trong thẻ khác).
+// NESTED radii: a block inside a card/dialog (already rounded with --r-m) must use a smaller radius (--r-s), otherwise two equal curves look off
+// (concentric rule: inner radius = outer radius - padding). Only the "top-level surfaces" below may use --r-m.
+// Adding a new --r-m surface = adding it to this list on purpose (it must NOT sit inside another card).
 const TOP_LEVEL_SURFACES = new Set(['.brand-row img', '.login-logo img', '.card', '.bubble', '.mode button', '.compose-row textarea', '.nochat img', '.conn', '.tile',
   '.profile', '.slist', '.logout', '.att-img', '.composer.note-on .compose-row', '.dd-menu.sheet', '.dd-menu', '.modal-box', '.dmsg .bubble', '.bcard', '.pinpanel',
   '.linkcard', '.demo-msg']);

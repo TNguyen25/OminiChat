@@ -1,10 +1,10 @@
 'use strict';
-/* OminiChat PWA - giao diện nhân viên. Không dùng innerHTML với dữ liệu người dùng (tránh XSS). */
+/* OminiChat PWA - staff UI. Never use innerHTML with user data (XSS). */
 
 const $root = document.getElementById('root');
 const $toasts = document.getElementById('toasts');
 
-/* ---------- Giao diện sáng / tối (mặc định theo cài đặt của điện thoại) ---------- */
+/* ---------- Light / dark theme (follows the phone setting by default) ---------- */
 
 const THEME_KEY = 'omnichat_theme';
 function applyTheme() {
@@ -38,14 +38,14 @@ function applyLook() {
 applyLook();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
-/* Icon: CHỈ dùng bộ Lucide (ISC) sinh tự động trong icon-set.js, xem scripts/build-icons.js. Không tự vẽ icon. */
+/* Icons: ONLY the Lucide set (ISC), generated into icon-set.js, see scripts/build-icons.js. Never draw icons by hand. */
 const svg = (name) => {
   const body = window.ICONS && window.ICONS[name];
   if (!body) { console.error('Missing icon: ' + name); return ''; }
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 };
 
-/* ---------- Tiện ích ---------- */
+/* ---------- Utilities ---------- */
 
 let fieldSeq = 0;
 function h(tag, props, ...kids) {
@@ -53,7 +53,7 @@ function h(tag, props, ...kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') e.className = v;
-    else if (k === 'html') e.innerHTML = v; // chỉ dùng với chuỗi SVG cố định
+    else if (k === 'html') e.innerHTML = v; // only for fixed SVG strings
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'value') e.value = v;
     else if (k in e && k !== 'list') e[k] = v;
@@ -68,8 +68,8 @@ function h(tag, props, ...kids) {
 }
 const icon = (name, cls = '') => h('span', { class: `ico ${cls}`.trim(), html: svg(name) });
 
-/* Dropdown dùng chung của app (thay ô chọn gốc của trình duyệt).
-   Desktop: danh sách xổ ngay dưới ô. Mobile: bảng trượt từ đáy. Hỗ trợ bàn phím: ↑ ↓ Home End Enter Esc, gõ chữ để nhảy tới mục. */
+/* The app's shared dropdown (replaces the browser's native select).
+   Desktop: list opens right below the field. Mobile: bottom sheet. Keyboard: ↑ ↓ Home End Enter Esc, type to jump to an item. */
 let ddOpen = null;
 function closeDd() {
   if (!ddOpen) return;
@@ -82,8 +82,8 @@ function closeDd() {
 document.addEventListener('click', (e) => { if (ddOpen && !ddOpen.menu.contains(e.target) && !ddOpen.btn.contains(e.target)) closeDd(); });
 document.addEventListener('scroll', (e) => { if (ddOpen && !ddOpen.menu.classList.contains('sheet') && !ddOpen.menu.contains(e.target)) closeDd(); }, true);
 
-/* Danh sách xổ dùng chung: dropdown() và menu "⋯" đều gọi hàm này.
-   entries: [{ label, icon?, danger? }]; current: chỉ số mục đang chọn (-1 nếu là menu thao tác). */
+/* Shared pop-up list: used by both dropdown() and the "⋯" menu.
+   entries: [{ label, icon?, danger? }]; current: index of the selected item (-1 for an action menu). */
 function openPopup(btn, entries, { current = -1, onPick, head = null }) {
   closeDd();
   const mobile = matchMedia('(max-width: 760px)').matches;
@@ -95,7 +95,7 @@ function openPopup(btn, entries, { current = -1, onPick, head = null }) {
   document.body.append(menu);
   if (!mobile) {
     const r = btn.getBoundingClientRect();
-    if (current >= 0) menu.style.minWidth = Math.max(r.width, 160) + 'px'; else menu.style.width = '296px'; // menu thao tác: cố định, không giãn theo độ dài tin
+    if (current >= 0) menu.style.minWidth = Math.max(r.width, 160) + 'px'; else menu.style.width = '296px'; // action menu: fixed, does not stretch with message length
     menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
     const below = innerHeight - r.bottom;
     if (below < menu.offsetHeight + 12 && r.top > below) menu.style.bottom = (innerHeight - r.top + 6) + 'px';
@@ -140,7 +140,7 @@ function dropdown({ id, name, value = '', options, disabled = false, onchange, p
   return wrap;
 }
 
-/* Nút "⋯": gom nhiều thao tác vào một menu xổ ra. actions: [{ label, icon, danger?, run }] */
+/* "⋯" button: groups several actions into a pop-up menu. actions: [{ label, icon, danger?, run }] */
 function moreMenu(title, actions) {
   const btn = h('button', { type: 'button', class: 'icon-btn', title, 'aria-haspopup': 'menu', 'aria-expanded': 'false', html: svg('ellipsis') });
   btn.addEventListener('click', () => {
@@ -158,7 +158,7 @@ async function api(path, opts = {}) {
     credentials: 'same-origin',
   });
   let data = {};
-  try { data = await res.json(); } catch { /* không có nội dung */ }
+  try { data = await res.json(); } catch { /* no body */ }
   if (res.status === 401 && path !== '/login') { showLogin(); throw new Error(tr('Phiên đăng nhập đã hết hạn')); }
   if (!res.ok) { const err = new Error(data.error ? tr(data.error, data.params) : tr(`Lỗi {status}`, { status: res.status })); err.data = data; err.status = res.status; throw err; }
   return data;
@@ -199,7 +199,7 @@ function avatar(conv, small = false) {
     conv.channel_type && h('span', { class: `ch ch-${conv.channel_type}` }, icon(CH_ICON[conv.channel_type] || 'message-circle')));
 }
 
-/* ---------- Trạng thái ---------- */
+/* ---------- State ---------- */
 
 const S = {
   me: null, view: 'chats', filter: 'all', q: '',
@@ -214,13 +214,13 @@ const S = {
 const byId = (id) => S.convs.find((c) => c.id === id);
 const unreadTotal = () => S.convs.reduce((n, c) => n + (c.unread ? 1 : 0), 0);
 
-/* ---------- Đăng nhập ---------- */
+/* ---------- Sign-in ---------- */
 
 function showLogin(message = '', keep = {}) {
   closeWs();
   stopVoice(true);
   S.me = null;
-  const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* chế độ riêng tư */ } };
+  const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } };
   const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const err = h('div', { class: 'login-err', role: 'alert', hidden: !message }, icon('circle-alert'), h('span', {}, message));
   const setErr = (m) => {
@@ -229,7 +229,7 @@ function showLogin(message = '', keep = {}) {
   };
   const user = h('input', { id: 'login-user', name: 'username', value: keep.u ?? load('omnichat_user') ?? '', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: false, 'aria-describedby': 'login-user-err' });
   const pass = h('input', { id: 'login-pass', name: 'password', value: keep.p || '', type: 'password', autocomplete: 'current-password', 'aria-describedby': 'login-pass-err' });
-  // Lỗi ngay dưới từng ô: viền đỏ + biểu tượng + lời nhắn (không chỉ dùng màu); gõ lại thì tự gỡ.
+  // Errors right under each field: red border + icon + message (not colour alone); removed as soon as the user types again.
   const fieldErr = (id) => h('div', { class: 'field-err', id, hidden: true }, icon('circle-alert'), h('span', {}));
   const uErr = fieldErr('login-user-err'), pErr = fieldErr('login-pass-err');
   const mark = (input, errEl, msg) => {
@@ -330,22 +330,22 @@ function showLogin(message = '', keep = {}) {
   (user.value ? pass : user).focus();
 }
 
-/* ---------- Khởi động ---------- */
+/* ---------- Boot ---------- */
 
 async function boot() {
   try {
     const { user, channel_ids, limits } = await api('/me');
     S.me = { ...user, channel_ids, limits };
   } catch { return showLogin(); }
-  if (LANG !== LANG_AT_LOAD) return location.reload(); // đổi ngôn ngữ ở trang đăng nhập: dựng lại app theo ngôn ngữ mới
+  if (LANG !== LANG_AT_LOAD) return location.reload(); // language changed on the sign-in page: rebuild the app in the new language
   await Promise.all([loadChannels(), loadUsers(), loadTemplates(), loadConvs()]);
   openWs();
   applyRoute();
   render();
   if (S.view === 'chats' && S.active) openConv(S.active);
-  const c = Number(new URLSearchParams(location.search).get('c')); // link cũ từ thông báo đẩy
+  const c = Number(new URLSearchParams(location.search).get('c')); // old link from a push notification
   if (c) { history.replaceState(null, '', '/'); openConv(c); }
-  // Quay lại từ trang đăng nhập Facebook/Zalo (xem server/connect.js)
+  // Back from the Facebook/Zalo sign-in page (see server/connect.js)
   const q = new URLSearchParams(location.search), pick = q.get('connect'), err = q.get('connect_error');
   if (pick || err) {
     history.replaceState(null, '', '/');
@@ -354,9 +354,9 @@ async function boot() {
   }
 }
 
-/* ----- Tìm kiếm: chuẩn hóa không dấu, tô sáng, lọc ----- */
+/* ----- Search: diacritic-insensitive normalisation, highlighting, filtering ----- */
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-/** Tô sáng mọi chỗ khớp (không phân biệt dấu). snip: cắt quanh chỗ khớp đầu tiên cho vừa một dòng. */
+/** Highlight every match (ignoring diacritics). snip: cut around the first match so it fits one line. */
 function hl(text, q, snip = false) {
   text = String(text ?? '');
   const nq = norm(q).trim();
@@ -387,9 +387,9 @@ async function loadHits() {
     const r = await api(`/search?q=${encodeURIComponent(S.q)}`);
     if (seq !== hitSeq) return;
     S.hits = r.messages; renderList();
-  } catch { /* bỏ qua: danh sách hội thoại vẫn dùng được */ }
+  } catch { /* ignore: the conversation list still works */ }
 }
-/** Mở hội thoại chứa tin nhắn tìm thấy rồi cuộn tới đúng tin (nạp thêm tin cũ nếu cần). */
+/** Open the conversation containing the found message and scroll to it (loading older messages if needed). */
 async function openHit(hit, q) {
   if (S.active !== hit.conversation_id) await openConv(hit.conversation_id);
   S.hl = q; await gotoMsg(hit.id);
@@ -423,7 +423,7 @@ function openWs() {
     if (!S.wsOk) { S.wsOk = true; renderConn(); await refreshAll(); }
     flushOutbox();
   };
-  ws.onmessage = (ev) => { try { onEvent(JSON.parse(ev.data)); } catch { /* bỏ qua */ } };
+  ws.onmessage = (ev) => { try { onEvent(JSON.parse(ev.data)); } catch { /* ignore */ } };
   ws.onclose = () => {
     if (S.ws !== ws || !S.me) return;
     S.wsOk = false; renderConn();
@@ -443,7 +443,7 @@ async function refreshAll() {
       S.msgs = r.messages; mergeConv(r.conversation);
     }
     render();
-  } catch { /* sẽ thử lại lần sau */ }
+  } catch { /* will retry next time */ }
 }
 function renderConn() {
   document.querySelector('.conn')?.remove();
@@ -465,7 +465,7 @@ function matchesQuery(c) {
 }
 function mergeConv(conv) {
   const i = S.convs.findIndex((c) => c.id === conv.id);
-  if (conv.snooze_until > Date.now() && conv.id !== S.peek) { if (i >= 0) S.convs.splice(i, 1); return; } // đang hoãn: ẩn khỏi danh sách
+  if (conv.snooze_until > Date.now() && conv.id !== S.peek) { if (i >= 0) S.convs.splice(i, 1); return; } // snoozed: hide from the list
   const visible = matchesFilter(conv) && matchesQuery(conv);
   if (i >= 0) S.convs[i] = conv; else if (visible) S.convs.push(conv);
   else return;
@@ -514,9 +514,9 @@ function onEvent(ev) {
   }
 }
 
-/* ---------- Khung giao diện ---------- */
+/* ---------- UI frame ---------- */
 
-/** Âm báo ngắn khi có tin mới (WebAudio, không cần tệp âm thanh). */
+/** Short beep on a new message (WebAudio, no sound file needed). */
 let audioCtx = null;
 function beep() {
   if (!S.sound || (typeof dndActive === 'function' && dndActive())) return;
@@ -532,21 +532,21 @@ function beep() {
       o.connect(g).connect(audioCtx.destination);
       o.start(t + i * 0.12); o.stop(t + i * 0.12 + 0.18);
     });
-  } catch { /* trình duyệt chặn âm thanh khi chưa tương tác */ }
+  } catch { /* the browser blocks sound until the user interacts */ }
 }
 
-/* ---------- Địa chỉ riêng cho từng màn hình (router) ----------
-   /  hộp thư · /chat/123 hội thoại · /overview tổng quan · /settings · /settings/channels ...
-   Đổi màn hình → pushState; nút Quay lại của trình duyệt/điện thoại → popstate → dựng lại đúng màn hình. */
+/* ---------- A separate address for each screen (router) ----------
+   /  inbox · /chat/123 conversation · /overview dashboard · /settings · /settings/channels ...
+   Changing screen → pushState; browser/phone Back → popstate → rebuild the right screen. */
 const pathOf = () => S.view === 'chats' ? (S.active ? `/chat/${S.active}` : '/') : S.view === 'contacts' ? '/contacts' : S.view === 'dash' ? '/overview' : (S.sub ? `/settings/${S.sub}` : '/settings');
 function syncUrl() {
   const p = pathOf();
   if (location.pathname === p) return;
-  // Chuyển từ hội thoại này sang hội thoại khác thì thay chỗ, không thêm bước: nút Quay lại luôn về danh sách tin nhắn, không lần lượt qua từng cuộc đã mở.
+  // Moving from one conversation to another replaces the entry instead of adding one: Back always returns to the message list, not through every conversation opened.
   const chatToChat = /^\/chat\/\d+$/.test(location.pathname) && /^\/chat\/\d+$/.test(p);
   if (chatToChat) history.replaceState(history.state, '', p); else history.pushState({ nav: 1 }, '', p);
 }
-/** Quay lại một bước nếu bước trước nằm trong app; nếu không (mở thẳng từ link) thì đặt lại địa chỉ tại chỗ. */
+/** Go back one step if the previous step is inside the app; otherwise (opened from a link) just rewrite the address in place. */
 function navBack(fallback) {
   if (history.state?.nav) history.back(); else { fallback(); history.replaceState(null, '', pathOf()); }
 }
@@ -558,7 +558,7 @@ function applyRoute() {
 }
 window.addEventListener('popstate', () => {
   if (!S.me) return;
-  // đang ở trang chi tiết của thông tin khách: chỉ lùi về danh sách cụm, không tải lại hội thoại
+  // on a customer info detail page: only step back to the group list, without reloading the conversation
   if (S.infoSub && S.infoOpen && S.view === 'chats' && location.pathname === `/chat/${S.active}`) { S.infoSub = null; renderInfo(); return; }
   applyRoute();
   if (S.view !== 'chats') { S.infoOpen = false; S.fromContact = null; }
@@ -601,11 +601,11 @@ function renderRail() {
     btn('settings', 'settings', tr('Cài đặt')));
 }
 
-/* ---------- Danh sách hội thoại ---------- */
+/* ---------- Conversation list ---------- */
 
 const FILTERS = [['all', tr('Tất cả')], ['waiting', tr('Cần trả lời')], ['unread', tr('Chưa đọc')], ['mine', tr('Của tôi')], ['unassigned', tr('Chưa giao')], ['closed', tr('Đã đóng')]];
 
-/** Khách đang chờ nhân viên trả lời bao lâu (chỉ khi tin cuối là của khách). */
+/** How long the customer has been waiting for a staff reply (only when the customer spoke last). */
 function waitInfo(c) {
   if (c.status !== 'open' || c.last_dir !== 'in') return null;
   const m = Math.floor((Date.now() - (c.waiting_since || c.last_message_at)) / 60000);
@@ -613,7 +613,7 @@ function waitInfo(c) {
   const sla = S.me?.limits?.sla_minutes || 15;
   return { text, level: m >= sla ? 'bad' : m >= Math.max(1, Math.ceil(sla / 3)) ? 'warn' : 'ok' };
 }
-/** Dòng xem trước: "Bạn" chỉ khi chính mình gửi, đồng nghiệp thì hiện tên. */
+/** Preview line: "You" only when you sent it; for colleagues show their name. */
 function senderPrefix(userId, name) {
   if (userId == null) return '';
   if (userId === 0) return tr('Tự động: ');
@@ -621,8 +621,8 @@ function senderPrefix(userId, name) {
 }
 
 /**
- * Hạn trả lời theo quy định của kênh, tính từ tin cuối của khách. Kênh web/Telegram không giới hạn.
- * Messenger: 24 giờ thường, thẻ Human Agent tới 7 ngày. Zalo OA: miễn phí 48 giờ, API gửi được tới 7 ngày.
+ * Reply deadline imposed by the channel, counted from the customer's last message. Web/Telegram have no limit.
+ * Messenger: 24 hours standard, Human Agent tag up to 7 days. Zalo OA: free for 48 hours, the API can send up to 7 days.
  */
 function replyWindow(c) {
   const free = { facebook: 24, zalo: 48 }[c.channel_type];
@@ -648,7 +648,7 @@ function renderWindow() {
   bar.replaceChildren(icon(w.level === 'ok' ? 'clock' : 'circle-alert'), h('span', {}, w.text));
 }
 
-/** Giao hội thoại ngay từ đầu khung chat. */
+/** Assign the conversation straight from the chat header. */
 function assignMenu(c, anchor) {
   const list = [{ id: null, name: tr('— Chưa giao —') }, ...S.users.filter((u) => u.active !== false)];
   openPopup(anchor, list.map((u) => ({ label: u.id === S.me.id ? u.name + tr(' (tôi)') : u.name, icon: (c.assignee_id ?? null) === u.id ? 'check' : 'user' })), {
@@ -661,7 +661,7 @@ function assignMenu(c, anchor) {
     } });
 }
 
-/** Menu ⋯ ở đầu khung chat: các thao tác ít dùng hơn nút Đóng. */
+/** ⋯ menu in the chat header: actions used less often than the Close button. */
 function headMore(c) {
   const more = moreMenu(tr('Tùy chọn hội thoại'), [
     { label: tr('Giao hội thoại'), icon: 'user-plus', run: () => setTimeout(() => assignMenu(c, more), 0) },
@@ -681,7 +681,7 @@ function snoozeMenu(c, anchor) {
   const ch = snoozeChoices();
   openPopup(anchor, ch.map(([label]) => ({ label, icon: 'alarm-clock' })), { onPick: (i) => { closeDd(); patchConv(c, { snooze_until: ch[i][1] }); toast(tr(`Sẽ hiện lại lúc {v1}`, { v1: fmtClock(ch[i][1]) })); } });
 }
-/** Các thao tác nhanh trên một hội thoại ở danh sách: dùng cho menu (chuột phải / nhấn giữ) và vuốt. */
+/** Quick actions on a conversation in the list: used by the menu (right-click / long-press) and by swipe. */
 function convActions(c, anchor) {
   const acts = [
     { label: c.pinned ? tr('Bỏ ghim') : tr('Ghim lên đầu'), icon: 'pin', run: () => patchConv(c, { pinned: !c.pinned }) },
@@ -697,7 +697,7 @@ function convMenu(c, anchor) {
   const acts = convActions(c, anchor);
   openPopup(anchor, acts, { onPick: (i) => { closeDd(); acts[i].run(); } });
 }
-/** Bọc một dòng hội thoại: chuột phải / nhấn giữ mở menu, vuốt trái hiện 3 nút Ghim - Hoãn - Đóng (cảm ứng). */
+/** Wrap a conversation row: right-click / long-press opens the menu, swiping left reveals Pin - Snooze - Close (touch). */
 function rowWrap(c, row) {
   const wrap = h('div', { class: 'swrap' }), W = 192;
   const acts = h('div', { class: 'swact' },
@@ -769,7 +769,7 @@ function renderList() {
       c.unread ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : c.unread) : null),
     (() => {
       const w = waitInfo(c);
-      // Chỉ ghi tên người phụ trách khi không phải chính mình.
+      // Show the assignee name only when it is not yourself.
       const tags = [c.assignee_name ? (c.assignee_id === S.me.id ? null : h('span', { class: 'mini' }, icon('user'), ' ' + c.assignee_name)) : (c.status === 'open' ? h('span', { class: 'mini warn' }, tr('Chưa giao')) : null)].filter(Boolean);
       if (w) tags.unshift(h('span', { class: `mini ${w.level}` }, icon('clock'), ' ' + w.text));
       return tags.length ? h('div', { class: 'minis' }, ...tags) : null;
@@ -777,7 +777,7 @@ function renderList() {
 }
 
 
-/* ---------- Khung chat ---------- */
+/* ---------- Chat view ---------- */
 
 async function openConv(id) {
   S.view = 'chats'; S.active = id; S.msgs = []; S.noMore = false; S.notesAll = false; S.infoSub = null; S.editNote = null; S.editing = null; S.find = null; S.hl = ''; S.sysOpen = new Set(); S.newBelow = 0;
@@ -858,7 +858,7 @@ function renderChat() {
   renderHead(); renderMessages(true); renderInfo(); renderPending(); renderReplyBar(); renderFind(); renderOutbox(); markVoice(); flushOutbox();
 }
 
-/* ----- Tìm trong hội thoại đang mở ----- */
+/* ----- Find in the open conversation ----- */
 
 function toggleFind(open = !S.find) {
   S.find = open ? (S.find || { q: '', hits: [], i: 0 }) : null;
@@ -953,16 +953,16 @@ function renderHead() {
     h('button', { class: 'icon-btn back', title: tr('Quay lại'), html: svg('chevron-left'), onclick: () => navBack(() => { S.active = null; wsSend({ type: 'view', id: null }); applyMobileClass(); renderList(); renderChat(); }) }),
     avatar(c, true),
     h('div', { class: 'who' }, h('b', {}, c.customer_name),
-      h('span', {}, h('span', { class: 'sub-ch' }, `${CH_NAME[c.channel_type] || c.channel_type} · `), // điện thoại: ẩn, avatar đã có biểu tượng kênh
+      h('span', {}, h('span', { class: 'sub-ch' }, `${CH_NAME[c.channel_type] || c.channel_type} · `), // phone: hidden, the avatar already carries the channel icon
         `${!c.assignee_name ? tr('Chưa có người phụ trách') : c.assignee_id === S.me.id ? tr('Bạn phụ trách') : tr('Phụ trách: {name}', { name: c.assignee_name })}${c.status === 'closed' ? ' · ' + tr('Đã đóng') : ''}`),
       presence),
-    // Bên phải tối đa 2 nút: Đóng/Mở lại và menu ⋯
+    // At most 2 buttons on the right: Close/Reopen and the ⋯ menu
     h('button', { class: 'icon-btn', title: c.status === 'closed' ? tr('Mở lại hội thoại') : tr('Đóng hội thoại'), 'aria-label': c.status === 'closed' ? tr('Mở lại hội thoại') : tr('Đóng hội thoại'),
       html: svg(c.status === 'closed' ? 'rotate-ccw' : 'check'), onclick: () => patchConv(c, { status: c.status === 'closed' ? 'open' : 'closed' }) }),
     headMore(c));
   renderPinBar(); renderWindow();
 }
-/** Thanh tin ghim dưới tiêu đề chat: hiện tin ghim mới nhất. Nhiều tin thì có nút "+N ghim" mở danh sách NỔI phía trên khung chat (không đẩy tin nhắn xuống). */
+/** Pinned bar under the chat header: shows the latest pin. With several pins a "+N pinned" button opens a FLOATING list over the chat (messages are not pushed down). */
 function renderPinBar() {
   const bar = document.getElementById('pinbar'), c = byId(S.active);
   if (!bar) return;
@@ -1014,7 +1014,7 @@ async function react(m, emoji) {
     S.msgs = S.msgs.map((x) => (x.id === r.message.id ? r.message : x)); renderMessages(false);
   } catch (x) { fail(x); }
 }
-/** Chuyển tiếp: chọn hội thoại đích, nội dung được đưa vào ô soạn tin để nhân viên xem lại rồi mới gửi. */
+/** Forward: pick a target conversation; the content is put into the composer so the agent can review it before sending. */
 function forwardMenu(m, anchor) {
   const list = S.convs.filter((c) => c.id !== m.conversation_id).slice(0, 40);
   if (!list.length) return toast(tr('Chưa có hội thoại khác để chuyển tiếp'));
@@ -1026,7 +1026,7 @@ function forwardMenu(m, anchor) {
   } });
 }
 const ageMin = (m) => (Date.now() - m.created_at) / 60000;
-/** Quyền sửa / thu hồi một tin: chỉ kênh website, khách chưa nhận, trong thời gian cho phép (cài đặt do admin đặt). */
+/** Rights to edit / recall a message: website chat (customer has not received it) or Telegram, within the allowed time (set by the admin). */
 function msgRights(m) {
   const conv = byId(S.active), L = S.me.limits || {};
   const base = m.direction === 'out' && !m.recalled_at && !m.seen_at && (conv?.channel_type === 'web' || (conv?.channel_type === 'telegram' && !!m.ext_ids)) && m.id > 0;
@@ -1034,7 +1034,7 @@ function msgRights(m) {
   return { edit: base && mine && L.edit_minutes > 0 && ageMin(m) < L.edit_minutes && !m.attachments?.length,
     recall: base && (mine || mgr) && L.recall_minutes > 0 && ageMin(m) < L.recall_minutes };
 }
-/** Hộp thoại dùng chung: tiêu đề + nút đóng, bấm nền / Esc để đóng. */
+/** Shared dialog: title + close button, closes on backdrop click / Esc. */
 function openModal(title, ...body) {
   const close = () => { wrap.remove(); document.removeEventListener('keydown', esc, true); };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -1046,7 +1046,7 @@ function openModal(title, ...body) {
   document.body.append(wrap);
   return close;
 }
-/** "Thông tin tin nhắn" như Zalo: xem lại tin, người gửi, giờ gửi, khách đã nhận chưa. */
+/** "Message info" like Zalo: the message, sender, time, and whether the customer received it. */
 function msgDetails(m) {
   const conv = byId(S.active), mine = m.direction === 'out';
   const who = mine ? (m.user_name || tr('Tin tự động')) : (conv?.customer_name || tr('Khách'));
@@ -1078,7 +1078,7 @@ async function recallMsg(m) {
 async function reloadMsgs() {
   const r = await api(`/conversations/${S.active}/messages`); S.msgs = r.messages; renderMessages(true);
 }
-/** Menu thao tác trên một tin nhắn: nhấp chuột phải (máy tính) hoặc nhấn giữ (điện thoại). */
+/** Actions menu for a message: right-click (desktop) or long-press (phone). */
 function msgMenu(m, anchor) {
   const c = byId(S.active), rt = msgRights(m);
   const acts = [{ label: tr('Trả lời'), icon: 'reply', run: () => setReply(m) }];
@@ -1100,7 +1100,7 @@ function emojiRow(m) {
   const mine = m.reactions?.[S.me.id];
   return h('div', { class: 'emoji-row', role: 'group', 'aria-label': tr('Cảm xúc') }, ...REACTIONS.map((e) => h('button', { type: 'button', class: 'emo' + (mine === e ? ' on' : ''), title: e, onclick: () => { closeDd(); react(m, e); } }, e)));
 }
-/** Nút 👍 cạnh tin nhắn (như Zalo): bấm ra thanh cảm xúc, không cần nhấn giữ. */
+/** 👍 button beside a message (like Zalo): opens the reaction bar without long-pressing. */
 function reactPill(m, anchor) { openPopup(anchor, [], { onPick: () => {}, head: emojiRow(m) }); }
 function bindMsgMenu(el, m) {
   el.addEventListener('contextmenu', (e) => { if (e.target.closest('a, img')) return; e.preventDefault(); msgMenu(m, el); });
@@ -1111,7 +1111,7 @@ function bindMsgMenu(el, m) {
   el.addEventListener('touchend', stop); el.addEventListener('touchcancel', stop);
 }
 
-/** Hội thoại có từ 2 nhân viên trở lên đã trả lời: hiện tên người gửi trên mỗi cụm tin (chỉ nội bộ, khách không thấy). */
+/** When 2 or more staff have replied in a conversation: show the sender name on each message group (internal only, customers do not see it). */
 function multiStaff() {
   if (S.staffKey !== S.msgs || S.staffN !== S.msgs.length) { S.staffKey = S.msgs; S.staffN = S.msgs.length; S.staffMulti = new Set(S.msgs.filter((x) => x.direction === 'out' && x.user_id).map((x) => x.user_id)).size > 1; }
   return S.staffMulti;
@@ -1170,8 +1170,8 @@ function jumpTo(id) {
   setTimeout(() => el.classList.remove('flash'), 1400);
 }
 
-/* Đường kẻ mảnh ở đầu/chân chỉ hiện khi còn tin nhắn bị cuộn khuất phía sau */
-/** Nút "xuống tin mới nhất": chỉ hiện khi đang cuộn lên xa, kèm số tin khách mới đến trong lúc đó. */
+/* Thin lines at the top/bottom appear only while messages are scrolled out of view there */
+/** "Jump to latest" button: shown only when scrolled far up, with the number of new customer messages meanwhile. */
 function jumpBtn() {
   if (!S.jb) S.jb = h('button', { type: 'button', class: 'tolatest', title: tr('Xuống tin mới nhất'), hidden: true,
     onclick: () => { const b = document.getElementById('msgs'); S.newBelow = 0; b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); } }, icon('chevron-down'), h('span', { class: 'nb' }));
@@ -1191,7 +1191,7 @@ function edgeLines(box) {
   chat.classList.toggle('cut-bottom', box.scrollHeight - box.scrollTop - box.clientHeight > 2);
 }
 
-/** Dựng các nút DOM cho shown[from..to] (gồm vạch ngày và cụm dòng hệ thống gộp). */
+/** Build the DOM nodes for shown[from..to] (including day separators and collapsed system lines). */
 function buildRange(shown, from, to) {
   const frag = document.createDocumentFragment();
   let lastDay = '';
@@ -1216,7 +1216,7 @@ function buildRange(shown, from, to) {
 }
 const visibleMsgs = () => S.msgs.filter((x) => x.direction !== 'note');
 
-/** Nút/mốc đầu danh sách: hiện khi còn tin cũ; trình quan sát tự tải khi mốc này lọt vào tầm nhìn. */
+/** Button/marker at the top of the list: shown while older messages exist; an observer loads them when it scrolls into view. */
 function olderChip() {
   const chip = h('button', { class: 'chip olderchip', type: 'button', onclick: loadOlder }, tr('Xem tin nhắn cũ hơn'));
   const box = document.getElementById('msgs');
@@ -1224,7 +1224,7 @@ function olderChip() {
   S.io.disconnect(); S.io.observe(chip);
   return chip;
 }
-/** Giãn cách tối thiểu 400ms giữa hai lần tự tải để kéo nhanh không dồn yêu cầu. */
+/** At least 400ms between two automatic loads so fast scrolling does not pile up requests. */
 function scheduleOlder() {
   if (S.olderTimer || S.noMore || S.loadingOld) return;
   S.olderTimer = setTimeout(() => {
@@ -1250,7 +1250,7 @@ function renderMessages(scroll) {
   edgeLines(box);
 }
 
-/** Thêm tin cũ lên đầu mà KHÔNG dựng lại cả danh sách: chỉ bỏ phần đầu (đến tin thường đầu tiên, vì nhóm tin/vạch ngày có thể đổi) rồi dựng đoạn mới + phần bỏ đó. */
+/** Prepend older messages WITHOUT rebuilding the list: drop only the head (up to the first normal message, since grouping/day separators may change) then build the new chunk + the dropped part. */
 function prependOlder(older) {
   const box = document.getElementById('msgs');
   const oldShown = visibleMsgs();
@@ -1270,7 +1270,7 @@ function prependOlder(older) {
   if (!S.noMore) frag.append(olderChip()); else S.io?.disconnect();
   if (to >= 0) frag.append(buildRange(all, 0, to));
   box.insertBefore(frag, box.firstChild);
-  // Trình duyệt có neo cuộn (Chrome/Firefox) tự giữ vị trí đọc; nơi không có (Safari) thì bù tay.
+  // Browsers with scroll anchoring (Chrome/Firefox) keep the reading position; where it is missing (Safari) compensate by hand.
   if (Math.abs(box.scrollTop - prevTop) < 2) box.scrollTop = prevTop + (box.scrollHeight - prevH);
   edgeLines(box);
 }
@@ -1286,7 +1286,7 @@ async function loadOlder() {
   } catch (e) { fail(e); } finally { S.loadingOld = false; S.lastOlder = Date.now(); }
 }
 
-/* ----- Trả lời trích dẫn ----- */
+/* ----- Quoted replies ----- */
 
 function setReply(m) {
   S.replyTo = m; renderReplyBar();
@@ -1309,7 +1309,7 @@ function renderReplyBar() {
     h('button', { class: 'icon-btn', title: tr('Hủy'), html: svg('x'), onclick: () => { S.replyTo = null; renderReplyBar(); } })));
 }
 
-/* ----- Tệp đính kèm ----- */
+/* ----- Attachments ----- */
 
 async function addFile(file) {
   if (file.size > 10 * 1024 * 1024) return toast(tr(`"{name}" lớn hơn 10 MB`, { name: file.name }), true);
@@ -1341,17 +1341,17 @@ function renderPending() {
 }
 
 let sending = false;
-/** Gửi tin xong luôn cuộn xuống tin mới nhất (kể cả đang đọc tin cũ ở trên). */
+/** After sending, always scroll to the newest message (even if reading older ones). */
 function toBottom() {
   const box = document.getElementById('msgs'); if (!box) return;
   S.newBelow = 0; box.scrollTop = box.scrollHeight;
-  requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; edgeLines(box); }); // sau khi ảnh/xem trước link dựng xong
+  requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; edgeLines(box); }); // after images / link previews have rendered
 }
-/* Hàng đợi gửi: mất mạng hoặc máy chủ lỗi thì tin được giữ trong trình duyệt và tự gửi lại theo đúng thứ tự.
-   Mỗi tin có client_id nên gửi lại không tạo bản trùng. */
+/* Send queue: when the network drops or the server fails, the message is kept in the browser and resent in order.
+   Each message has a client_id so a resend never creates a duplicate. */
 const outKey = () => `omnichat_outbox_${S.me.id}`;
 const outbox = () => { try { return JSON.parse(localStorage.getItem(outKey())) || []; } catch { return []; } };
-const saveOutbox = (list) => { try { localStorage.setItem(outKey(), JSON.stringify(list)); } catch { /* bỏ qua */ } renderOutbox(); };
+const saveOutbox = (list) => { try { localStorage.setItem(outKey(), JSON.stringify(list)); } catch { /* ignore */ } renderOutbox(); };
 const dropOut = (cid) => saveOutbox(outbox().filter((x) => x.cid !== cid));
 const canRetry = (e) => !e.status || e.status === 401 || e.status === 429 || e.status >= 500;
 let flushing = false;
@@ -1393,7 +1393,7 @@ async function postOut(u) {
 window.addEventListener('online', () => flushOutbox());
 setInterval(() => { if (S.me && outbox().length) flushOutbox(); }, 15000);
 
-/* Tin thoại: bấm để ghi, bấm lại để dừng; bản ghi vào khay đính kèm, bấm Gửi mới gửi đi. */
+/* Voice messages: tap to record, tap again to stop; the recording goes to the attachment tray and is sent only when Send is pressed. */
 let voice = null, voiceAsking = false;
 function markVoice() {
   const b = document.getElementById('voicebtn');
@@ -1415,7 +1415,7 @@ async function toggleVoice() {
   const conv = S.active;
   voiceAsking = true;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(tr('Chưa được phép dùng micro'), true); } finally { voiceAsking = false; }
-  if (S.active !== conv || S.view !== 'chats' || !S.me) return stream.getTracks().forEach((t) => t.stop()); // đã rời đi trong lúc chờ cấp quyền
+  if (S.active !== conv || S.view !== 'chats' || !S.me) return stream.getTracks().forEach((t) => t.stop()); // left while waiting for permission
   const rec = new MediaRecorder(stream, { mimeType: type }), chunks = [];
   const mine = (voice = { rec, discard: false });
   rec.ondataavailable = (e) => chunks.push(e.data);
@@ -1442,7 +1442,7 @@ function send() {
   postOut(u);
 }
 
-/* ----- Tin nhắn mẫu & emoji ----- */
+/* ----- Templates and emoji ----- */
 
 function closePops() {
   TPL.mode = null;
@@ -1458,7 +1458,7 @@ function insertText(t) {
   autosize(ta); updateSend(); ta.focus();
 }
 
-/* Gõ "/" ở đầu ô soạn để chọn nhanh tin nhắn mẫu (mũi tên + Enter/Tab, hoặc chạm). */
+/* Type "/" at the start of the composer to pick a template quickly (arrows + Enter/Tab, or tap). */
 const TPL = { mode: null, list: [], sel: 0 };
 
 function pickTemplate(t) {
@@ -1525,7 +1525,7 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest?.('.compose-row')) closePops();
 });
 
-/* ---------- Thông tin khách hàng ---------- */
+/* ---------- Customer info ---------- */
 
 const NOTES_PREVIEW = 3;
 
@@ -1600,12 +1600,12 @@ function renderInfo() {
   const saveTags = async (tags) => {
     try { mergeConv((await api(`/conversations/${c.id}`, { method: 'PATCH', body: { tags } })).conversation); renderInfo(); renderList(); } catch (x) { fail(x); }
   };
-  // Màn đầu là danh sách cụm; bấm một cụm mới mở chi tiết (S.infoSub).
+  // The first screen lists the groups; tapping one opens its detail (S.infoSub).
   const sub = S.infoSub || null;
   const titles = { profile: tr('Thông tin khách'), sort: tr('Phân loại'), trip: tr('Giai đoạn & chuyến đi'), booking: 'Booking', rem: tr('Nhắc việc'), notes: tr('Ghi chú nội bộ') };
   const closeBtn = navBar(sub ? titles[sub] : tr('Thông tin khách'), () => {
     if (S.infoSub) { if (history.state?.sub) return history.back(); S.infoSub = null; renderInfo(); return; }
-    if (S.fromContact === c.id && !history.state?.chat) return history.back(); // vào từ danh bạ: quay lại danh bạ
+    if (S.fromContact === c.id && !history.state?.chat) return history.back(); // came from contacts: go back to contacts
     S.infoOpen = false; box.hidden = true;
   });
   const group = (key, node) => { node.dataset.g = key; node.hidden = key !== (sub || 'root'); return node; };
@@ -1659,19 +1659,19 @@ function renderInfo() {
   if (typeof infoExtras === 'function') infoExtras(box, c);
 }
 
-/* ---------- Danh bạ ---------- */
+/* ---------- Contacts ---------- */
 
-/** Bấm một khách trong danh bạ: mở hội thoại kèm bảng thông tin khách. */
+/** Tap a customer in contacts: open the conversation with the customer info panel. */
 function openContact(k) {
   S.view = 'chats'; S.active = null; S.filter = 'all'; S.q = ''; S.infoOpen = true;
-  S.peek = k.snoozed ? k.id : null; // khách đang hoãn vẫn phải mở được
+  S.peek = k.snoozed ? k.id : null; // a snoozed customer must still be openable
   S.fromContact = k.id;
   render();
   history.replaceState(history.state, '', `/chat/${k.id}`);
-  loadConvs().catch(() => {}).then(() => openConv(k.id)); // tải lại danh sách theo bộ lọc vừa đặt lại
+  loadConvs().catch(() => {}).then(() => openConv(k.id)); // reload the list with the filter just reset
 }
 
-/** Từ thông tin khách (mở qua danh bạ) sang đoạn chat: thêm một bước lịch sử để nút Quay lại về đúng trang thông tin. */
+/** From customer info (opened via contacts) to the chat: add a history step so Back returns to the info page. */
 function viewChat() {
   history.pushState({ nav: 1, chat: 1 }, '', location.pathname);
   S.infoOpen = false;
@@ -1687,7 +1687,7 @@ async function renderContacts() {
     try { list = (await api('/contacts?q=' + encodeURIComponent(q))).contacts; } catch (e) { return fail(e); }
     if (mine !== seq) return;
     list.sort((a, b) => a.customer_name.localeCompare(b.customer_name, 'vi'));
-    const groups = new Map(); // theo chữ cái đầu, bỏ dấu
+    const groups = new Map(); // by first letter, diacritics removed
     for (const k of list) {
       const letter = norm(k.customer_name).trim().charAt(0).toUpperCase();
       const key = /[A-Z]/.test(letter) ? letter : '#';
@@ -1706,7 +1706,7 @@ async function renderContacts() {
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => load(e.target.value.trim()), 250); } });
   pageShell(tr('Danh bạ'), body);
 
-  // Thanh trên: tiêu đề + nút tìm; bấm thì cả thanh thành ô tìm, mũi tên để đóng và xóa từ khóa.
+  // Top bar: title + search button; pressing it turns the whole bar into a search box, the arrow closes it and clears the query.
   const bar = document.querySelector('#main .navbar');
   const title = [...bar.childNodes];
   const findBtn = h('button', { type: 'button', class: 'icon-btn', title: tr('Tìm khách'), 'aria-label': tr('Tìm khách'), html: svg('search'), onclick: () => openSearch() });
@@ -1725,7 +1725,7 @@ async function renderContacts() {
   await load('');
 }
 
-/* ---------- Tổng quan ---------- */
+/* ---------- Dashboard ---------- */
 
 function fmtDuration(ms) {
   if (ms == null) return '—';
@@ -1805,7 +1805,7 @@ async function renderDash() {
 
 setInterval(() => { if (S.me && S.view === 'chats' && document.visibilityState === 'visible') { renderList(); renderWindow(); } }, 30000);
 
-/* ---------- Nhân viên ---------- */
+/* ---------- Staff ---------- */
 
 function navBar(title, onBack) {
   return h('div', { class: 'navbar' + (onBack ? '' : ' root') },
@@ -1816,7 +1816,7 @@ function navBar(title, onBack) {
 function pageShell(title, ...cards) {
   const main = document.getElementById('main');
   const sub = S.view === 'settings' && S.sub;
-  // Mọi trang đều có thanh trên cùng cố định; chỉ trang con mới có nút quay lại.
+  // Every page has a fixed top bar; only sub-pages have a back button.
   main.replaceChildren(h('div', { class: 'page' }, navBar(title, sub ? () => navBack(() => { S.sub = null; renderSettings(); }) : null),
     h('div', { class: 'page-inner' }, ...cards)));
 }
@@ -1885,7 +1885,7 @@ function newUserCard() {
     h('button', { class: 'btn', type: 'submit' }, tr('Thêm nhân viên'))));
 }
 
-/* ---------- Cài đặt ---------- */
+/* ---------- Settings ---------- */
 
 const SUBS = {
   account: [tr('Tài khoản & thông báo'), 'bell', () => accountCard()],
@@ -1922,7 +1922,7 @@ function srow(ico, title, sub, control) {
     h('div', { class: 'grow' }, h('div', { class: 'st' }, title), sub ? h('div', { class: 'ss' }, sub) : null), control);
 }
 
-/* Bộ thành phần dùng chung cho Nhân viên / Cài đặt: nhóm, dòng, dòng mở rộng, nút thêm */
+/* Shared components for Staff / Settings: group, row, expandable row, add button */
 function section(title, ...kids) {
   return h('div', { class: 'sgroup' }, title ? h('h2', { class: 'stitle' }, title) : null, h('div', { class: 'slist' }, ...kids.filter(Boolean)));
 }
@@ -1936,7 +1936,7 @@ function addFold(ico, label, ...body) {
 }
 const initial = (s) => h('div', { class: 'avatar sm lead' }, (s || '?').trim().charAt(0).toUpperCase());
 
-/* Trang "Giao diện": mỗi mục có khung xem trước và nút "Áp dụng" riêng; chọn xong chỉ đổi khung xem trước, bấm "Áp dụng" mới đổi cả app. */
+/* "Appearance" page: each section has its own preview and "Apply" button; choosing only changes the preview, "Apply" changes the whole app. */
 function appearanceCard() {
   const store = (key, v, def) => { if (v === def) localStorage.removeItem(key); else localStorage.setItem(key, v); };
   const KEYS = { theme: THEME_KEY, accent: ACCENT_KEY, wall: WALL_KEY, font: FONT_KEY };
@@ -1944,7 +1944,7 @@ function appearanceCard() {
   const saved = () => ({ theme: localStorage.getItem(THEME_KEY) || 'auto', accent: localStorage.getItem(ACCENT_KEY) || 'blue', wall: localStorage.getItem(WALL_KEY) || 'none', font: localStorage.getItem(FONT_KEY) || 'system', lang: LANG });
   const draft = saved();
 
-  // Một mục: điều khiển + (khung xem trước) + hàng trạng thái với Hoàn tác/Áp dụng. `build(changed)` dựng điều khiển, gọi changed() mỗi khi người dùng chọn.
+  // One section: control + (preview) + status row with Undo/Apply. `build(changed)` creates the control and calls changed() on every choice.
   const block = (key, title, build, { preview = true } = {}) => {
     const pv = preview ? h('div', { class: 'pvbox' },
       h('div', { class: 'pv-in' }, tr('Tour Đà Nẵng 3N2Đ còn chỗ không ạ?')),
@@ -1953,14 +1953,14 @@ function appearanceCard() {
       h('small', {}, tr('Xin chào, Đà Nẵng 2026!') + ' · The quick brown fox 0123456789')) : null;
     const state = h('span', { class: 'dirty' });
     const applyBtn = h('button', { type: 'button', class: 'btn', onclick: () => {
-      if (key === 'lang') return setLang(draft.lang); // đổi ngôn ngữ cần tải lại trang
+      if (key === 'lang') return setLang(draft.lang); // changing language requires a page reload
       store(KEYS[key], draft[key], DEF[key]); applyTheme(); applyLook(); applyFont();
       toast(tr('Đã áp dụng giao diện')); paint();
     } }, tr('Áp dụng'));
     const undoBtn = h('button', { type: 'button', class: 'btn ghost', onclick: () => { draft[key] = saved()[key]; renderSettings(); } }, tr('Hoàn tác'));
     const paint = () => {
       const d = draft[key] !== saved()[key];
-      if (pv) { // khung xem trước = giao diện đang dùng + riêng mục này theo bản nháp
+      if (pv) { // preview = current appearance + this section's draft
         const eff = { ...saved(), [key]: draft[key] };
         const dark = eff.theme === 'dark' || (eff.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
         Object.assign(pv.dataset, { theme: dark ? 'dark' : 'light', accent: eff.accent, wall: eff.wall, font: eff.font });
@@ -1989,7 +1989,7 @@ function appearanceCard() {
       h('div', { class: `wprev wp-${v}`, 'aria-hidden': 'true' }, h('b', { class: 'in' }), h('b', { class: 'out' })), h('span', {}, label)))),
     block('font', tr('Phông chữ'), (paint) => srow('type', tr('Phông chữ'), tr('Chọn kiểu chữ dễ đọc nhất với bạn'),
       dropdown({ id: 'font', name: 'font', value: draft.font, options: FONTS, onchange: (e) => { draft.font = e.target.value; paint(); } }))),
-    block('lang', 'Ngôn ngữ / Language', (paint) => srow('globe', 'Ngôn ngữ / Language', null, // i18n-ok: nhãn song ngữ cố định để ai cũng tìm được
+    block('lang', 'Ngôn ngữ / Language', (paint) => srow('globe', 'Ngôn ngữ / Language', null, // i18n-ok: fixed bilingual label so anyone can find it
       dropdown({ id: 'lang', name: 'lang', value: draft.lang, options: LANGS, onchange: (e) => { draft.lang = e.target.value; paint(); } })), { preview: false }),
     section(null, srow('rotate-ccw', tr('Khôi phục mặc định'), tr('Đưa chế độ, màu, hình nền và phông chữ về ban đầu'),
       h('button', { type: 'button', class: 'btn ghost', onclick: () => {
@@ -2056,8 +2056,8 @@ function channelsCard() {
     h('p', { class: 'note' }, tr('Chỉ hỗ trợ kết nối chính thức (Facebook Page, Zalo OA, Telegram bot, khung chat website) để tài khoản không bị khóa.')));
 }
 
-/* ----- Thêm kênh: chọn nền tảng → đăng nhập → chọn Trang/OA (giống Bizfly) ----- */
-/** Hộp thoại có lề trong (openModal để nội dung tự lo lề). */
+/* ----- Add channel: pick platform → sign in → pick Page/OA (like Bizfly) ----- */
+/** Dialog with inner padding (openModal leaves spacing to the content). */
 const padModal = (title, ...body) => openModal(title, h('div', { class: 'mpad stack' }, ...body));
 
 const PLATFORMS = [
@@ -2134,7 +2134,7 @@ async function connectStep(type) {
     go, setup);
 }
 
-/** Sau khi quay lại từ Facebook/Zalo: chọn Trang/OA muốn nhận tin. */
+/** After returning from Facebook/Zalo: pick the Pages/OAs to receive messages from. */
 async function pickConnectItems(id) {
   let data;
   try { data = await api(`/connect/pending/${encodeURIComponent(id)}`); } catch (x) { return fail(x); }
@@ -2187,7 +2187,7 @@ function templatesCard() {
       h('button', { class: 'btn', onclick: async () => { try { await api('/templates', { method: 'POST', body: { title: title.value, text: text.value, shortcut: shortcut.value } }); renderSettings(); } catch (x) { fail(x); } } }, tr('Thêm mẫu'))));
 }
 
-/* ---------- Thông báo đẩy ---------- */
+/* ---------- Push notifications ---------- */
 
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
 
@@ -2211,7 +2211,7 @@ async function setPush(on) {
   toast(tr('Đã bật thông báo'));
 }
 
-/* ---------- Khởi chạy ---------- */
+/* ---------- Start ---------- */
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});

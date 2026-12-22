@@ -1,21 +1,21 @@
-/* Thang bo góc DUY NHẤT của toàn app (app nhân viên + khung chat khách), theo bo góc Windows 11 (8px khối lớn, 4px điều khiển).
-   Chỉ dùng các biến này, không viết số px trực tiếp (ratchet scripts/check-radius.js chặn).
-   --r-xs  chi tiết nhỏ: thanh biểu đồ, góc đuôi bong bóng chat, trích dẫn
-   --r-s   điều khiển: nút, ô nhập, dropdown, lựa chọn trong danh sách
-   --r-m   khối nội dung: thẻ/nhóm, bong bóng chat, ảnh, menu, bảng trượt, hộp đăng nhập
-   --r-full viên thuốc: nhãn, chip, huy hiệu, công tắc; hình tròn dùng 50% */
-:root { --r-xs: 4px; --r-s: 4px; --r-m: 8px; --r-full: 999px; } /* theo Windows 11: 8px cho cửa sổ/thẻ/menu, 4px cho điều khiển */
+/* The ONLY corner-radius scale of the app (staff app + customer chat), following Windows 11 (8px large blocks, 4px controls).
+   Use only these variables, never raw px (the scripts/check-radius.js ratchet blocks it).
+   --r-xs  small details: chart bars, bubble tails, quotes
+   --r-s   controls: buttons, inputs, dropdowns, list options
+   --r-m   content blocks: cards/groups, bubbles, images, menus, bottom sheets, sign-in box
+   --r-full pills: labels, chips, badges, switches; circles use 50% */
+:root { --r-xs: 4px; --r-s: 4px; --r-m: 8px; --r-full: 999px; } /* as in Windows 11: 8px for windows/cards/menus, 4px for controls */
 
-/* Màu nền chỉ có HAI tầng (định nghĩa trong app.css, có bản sáng/tối):
-   --bg     nền canvas: vùng tin nhắn, bảng thông tin bên phải, các trang Tổng quan/Cài đặt
-   --panel  mặt thẻ/thanh nằm trên canvas: tiêu đề chat, ô soạn, danh sách, nhóm dòng, menu
-   Không tạo thêm màu nền riêng cho từng khu vực. */
+/* There are only TWO background layers (defined in app.css, with light/dark variants):
+   --bg     canvas: message area, right-hand info panel, Dashboard/Settings pages
+   --panel  cards/bars sitting on the canvas: chat header, composer, list, row groups, menus
+   Do not add separate background colours per area. */
 
-/* Chiều cao thanh tiêu đề: tiêu đề chat và thanh tiêu đề bảng bên phải/trang con luôn bằng nhau */
+/* Header height: the chat header and the header of the right panel / sub-pages are always equal */
 :root { --head-h: 64px; }
-/* điện thoại dùng cùng chiều cao: ô tìm 40px cách viền trên và dưới 12px */
+/* phones use the same height: the 40px search box sits 12px from the top and bottom edges */
 
-/* Thang cỡ chữ DUY NHẤT (ratchet scripts/check-font.js chặn số px trực tiếp).
-   xs huy hiệu/ghi chú nhỏ, s nhãn phụ, m chữ phụ, l điều khiển, body chữ chính, xl tiêu đề dòng/ô nhập điện thoại,
-   2xl tiêu đề, d1/d2 số liệu và chữ cái avatar lớn, icon hình minh họa trang trống. */
+/* The ONLY font-size scale (the scripts/check-font.js ratchet blocks raw px).
+   xs badges/fine print, s secondary labels, m secondary text, l controls, body main text, xl row titles/phone inputs,
+   2xl headings, d1/d2 figures and large avatar letters, icon the empty-state illustration. */
 :root { --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-l: 14px; --fs-body: 15px; --fs-xl: 16px; --fs-2xl: 18px; --fs-d1: 22px; --fs-d2: 28px; --fs-icon: 44px; --fs-hero: clamp(26px, 3vw, 36px); }

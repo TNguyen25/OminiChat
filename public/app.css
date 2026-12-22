@@ -21,7 +21,7 @@
   --font: var(--font-system);
   font-family: var(--font);
 }
-/* Phông chữ người dùng chọn (Cài đặt → Phông chữ). Tệp font tự lưu ở /fonts, khai báo trong fonts.css. */
+/* User-selected font (Settings → Font). Font files are self-hosted in /fonts and declared in fonts.css. */
 [data-font="system"] { --font: var(--font-system); }
 [data-font="inter"] { --font: "Inter Variable", var(--font-system); }
 [data-font="be-vietnam-pro"] { --font: "Be Vietnam Pro", var(--font-system); }
@@ -34,7 +34,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
 
-/* ---------- Đăng nhập ---------- */
+/* ---------- Sign-in ---------- */
 .login { min-height: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); background: var(--panel); }
 .login-brand { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: 48px clamp(32px, 6vw, 88px); color: #fff;
   background: linear-gradient(160deg, color-mix(in srgb, var(--blue) 90%, #fff) 0%, var(--blue) 45%, color-mix(in srgb, var(--blue) 80%, #000) 100%); }
@@ -89,7 +89,7 @@ button { cursor: pointer; }
 .btn.sm { padding: 7px 12px; font-size: var(--fs-m); }
 .err { color: var(--danger); font-size: var(--fs-l); min-height: 20px; margin: 4px 0 10px; }
 
-/* ---------- Khung chính ---------- */
+/* ---------- Main layout ---------- */
 .app { height: 100%; display: flex; }
 .rail { width: 68px; background: var(--blue); color: #fff; display: flex; flex-direction: column; align-items: center;
   padding: calc(14px + var(--safe-t)) 0 14px; gap: 6px; flex: none; }
@@ -117,7 +117,7 @@ button { cursor: pointer; }
 .small { font-size: var(--fs-m); }
 .grow { flex: 1; min-width: 0; }
 
-/* ---------- Danh sách hội thoại ---------- */
+/* ---------- Conversation list ---------- */
 .list-head { padding: calc(14px + var(--safe-t)) 14px 8px; }
 .search { display: flex; align-items: center; gap: 8px; background: var(--soft); border-radius: var(--r-s); padding: 0 12px; }
 .search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
@@ -151,16 +151,16 @@ button { cursor: pointer; }
 .c0 { background: #f97316; } .c1 { background: #8b5cf6; } .c2 { background: #ec4899; } .c3 { background: #14b8a6; }
 .c4 { background: #eab308; } .c5 { background: #6366f1; } .c6 { background: #ef4444; } .c7 { background: #22a6f2; }
 
-/* ---------- Khung chat ---------- */
+/* ---------- Chat view ---------- */
 .chat { flex: 1; display: flex; min-height: 0; }
 .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .chat-head { background: var(--panel); border-bottom: 1px solid var(--line); padding: calc(10px + var(--safe-t)) 14px 10px; display: flex; align-items: center; gap: 12px; }
 .chat-head .who { flex: 1; min-width: 0; }
 .chat-head .who b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-head .who span { font-size: var(--fs-m); color: var(--muted); }
-/* dòng phụ luôn một hàng: header không được cao hơn thanh tìm phủ lên nó */
+/* the subtitle is always one line: the header must not grow taller than the find bar that covers it */
 .chat-head .who > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* đang có người xem/soạn tin: dòng này thay cho dòng phụ, header không cao thêm */
+/* someone is viewing/typing: this line replaces the subtitle so the header does not grow */
 .chat-head .who > span:has(+ .presence) { display: none; }
 .icon-btn { width: 40px; height: 40px; border: 0; border-radius: var(--r-s); background: transparent; color: var(--text2); display: grid; place-items: center; flex: none; }
 .icon-btn:hover { background: var(--soft); }
@@ -201,7 +201,7 @@ button { cursor: pointer; }
 .nochat img { width: 96px; opacity: .9; border-radius: var(--r-m); }
 .nochat h2 { color: var(--text); margin: 16px 0 6px; }
 
-/* ---------- Thông tin khách ---------- */
+/* ---------- Customer info ---------- */
 .info { width: 320px; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 18px; flex: none; }
 .info .hero { text-align: center; margin-bottom: 16px; }
 .info .hero .avatar { width: 72px; height: 72px; font-size: var(--fs-d2); margin: 0 auto 8px; }
@@ -209,7 +209,7 @@ button { cursor: pointer; }
 .tag { background: var(--blue-soft); color: var(--blue); border-radius: var(--r-full); padding: 3px 6px 3px 11px; font-size: var(--fs-m); display: inline-flex; gap: 4px; align-items: center; }
 .tag button { border: 0; background: transparent; color: inherit; padding: 0 4px; font-size: var(--fs-body); line-height: 1; }
 
-/* ---------- Bảng nhân viên / cài đặt ---------- */
+/* ---------- Staff / settings tables ---------- */
 .user-row { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
 .user-row:first-of-type { border-top: 0; }
 .pill { display: inline-block; font-size: var(--fs-s); padding: 2px 9px; border-radius: var(--r-full); font-weight: 600; }
@@ -232,7 +232,7 @@ button { cursor: pointer; }
 
 .conn { position: fixed; top: calc(8px + var(--safe-t)); left: 50%; transform: translateX(-50%); background: #fef3c7; color: #92400e; padding: 5px 14px; border-radius: var(--r-m); font-size: var(--fs-m); z-index: 40; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
 
-/* ---------- Di động ---------- */
+/* ---------- Mobile ---------- */
 @media (max-width: 860px) {
   .info { position: fixed; inset: 0; width: 100%; z-index: 20; border: 0; padding-top: calc(18px + var(--safe-t)); }
 }
@@ -258,7 +258,7 @@ button { cursor: pointer; }
   .bubble-wrap { max-width: 86%; }
 }
 
-/* ---------- Nhãn nhỏ trong danh sách ---------- */
+/* ---------- Small labels in the list ---------- */
 .minis { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .mini { font-size: var(--fs-xs); padding: 1px 8px; border-radius: var(--r-full); background: var(--soft); color: var(--text2); white-space: nowrap; }
 .winbar { display: flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: var(--fs-s); color: var(--text2); }
@@ -274,7 +274,7 @@ button { cursor: pointer; }
 .presence.typing { animation: blink 1.4s infinite; }
 @keyframes blink { 50% { opacity: .55; } }
 
-/* ---------- Bong bóng: nhóm, trích dẫn, tệp ---------- */
+/* ---------- Bubbles: grouping, quotes, files ---------- */
 .bubble-wrap.g { margin-top: -2px; }
 .row-act { display: flex; align-items: center; gap: 4px; max-width: 100%; }
 .out .row-act { flex-direction: row-reverse; }
@@ -297,7 +297,7 @@ button { cursor: pointer; }
 .bubble-wrap.flash .bubble { animation: flash 1.2s; }
 @keyframes flash { 0%, 60% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 45%, transparent); } }
 
-/* ---------- Soạn tin: trích dẫn, tệp chờ gửi, emoji, kéo thả ---------- */
+/* ---------- Composer: quotes, pending files, emoji, drag and drop ---------- */
 .replybar { display: flex; gap: 10px; align-items: center; background: var(--blue-soft); border-left: 3px solid var(--blue); border-radius: var(--r-s); padding: 6px 4px 6px 10px; margin-bottom: 6px; color: var(--blue); }
 .replybar svg { width: 18px; height: 18px; flex: none; }
 .replybar b { display: block; font-size: var(--fs-m); }
@@ -319,7 +319,7 @@ button { cursor: pointer; }
 .lightbox img { max-width: 94vw; max-height: 90vh; border-radius: var(--r-s); }
 .lightbox .icon-btn { position: absolute; top: calc(12px + var(--safe-t)); right: 12px; color: #fff; }
 
-/* ---------- Tổng quan ---------- */
+/* ---------- Dashboard ---------- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .tile { background: var(--panel); border-radius: var(--r-m); padding: 14px 16px; box-shadow: 0 1px 2px rgba(8,28,54,.06); border-top: 3px solid transparent; }
 .tile.tone-warn { border-top-color: #f2a600; } .tile.tone-info { border-top-color: var(--blue); }
@@ -348,7 +348,7 @@ button { cursor: pointer; }
 .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 .warn-text { color: var(--warn-t); }
 
-/* ---------- Giao diện tối (đặt data-theme="dark" trên <html>) ---------- */
+/* ---------- Dark theme (set data-theme="dark" on <html>) ---------- */
 [data-theme="dark"] {
   color-scheme: dark;
   --bg: #121214; --panel: #1c1c1e; --line: #2c2c30; --text: #f2f2f7; --text2: #b4bccb; --muted: #8e93a0;
@@ -376,7 +376,7 @@ button { cursor: pointer; }
 :root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { color: var(--text); }
 :root[data-theme="dark"] .day { background: rgba(255, 255, 255, .14); }
 
-/* ---------- Icon (bộ Lucide dùng chung) ---------- */
+/* ---------- Icons (shared Lucide set) ---------- */
 .ico { display: inline-flex; vertical-align: middle; }
 .ico svg { width: 1.1em; height: 1.1em; }
 .mini .ico svg { width: 12px; height: 12px; vertical-align: -2px; }
@@ -391,16 +391,16 @@ button { cursor: pointer; }
 .avatar .ch { border-color: var(--panel); }
 
 /* =====================================================================
-   GIAO DIỆN MOBILE (≤760px) - bố cục như Zalo: thanh tìm kiếm, tab gạch chân,
-   danh sách thoáng với avatar lớn, chấm đỏ chưa đọc, thanh điều hướng dưới.
+   MOBILE UI (≤760px) - Zalo-like layout: search bar, underlined tabs,
+   roomy list with large avatars, red unread dot, bottom navigation bar.
    ===================================================================== */
 @media (max-width: 760px) {
   body { font-size: var(--fs-xl); }
-  input, select, textarea { font-size: var(--fs-xl) !important; } /* iOS tự phóng to nếu < 16px */
+  input, select, textarea { font-size: var(--fs-xl) !important; } /* iOS zooms in automatically below 16px */
   .icon-btn { width: 44px; height: 44px; }
   .btn { min-height: 44px; }
 
-  /* Thanh điều hướng dưới: mục nào cũng có chữ, mục đang chọn có nền bo tròn sau icon */
+  /* Bottom navigation: every item has a label; the active one has a rounded background behind its icon */
   .rail { height: calc(64px + var(--safe-b)); background: var(--panel); border-top: 1px solid var(--line); }
   .rail-btn { color: var(--muted); justify-content: center; gap: 2px; }
   .rail-btn > .ico { padding: 3px 18px; border-radius: var(--r-full); }
@@ -412,7 +412,7 @@ button { cursor: pointer; }
   .main { bottom: calc(64px + var(--safe-b)); }
   .app.show-main.hide-rail .main { bottom: 0; }
 
-  /* Đầu danh sách: ô tìm kiếm + tab gạch chân */
+  /* List header: search box + underlined tabs */
   .list-head { padding: calc(10px + var(--safe-t)) 14px 8px; background: var(--panel); }
   .search { padding: 0 14px; border-radius: var(--r-s); }
   .search input { padding: 12px 0; }  .chips { flex-wrap: nowrap; padding: 0 6px; gap: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -420,7 +420,7 @@ button { cursor: pointer; }
   .chips .chip.on { background: transparent; color: var(--text); border-bottom-color: var(--blue); }
   .mode .chip { padding: 9px 16px; font-size: var(--fs-l); }
 
-  /* Dòng hội thoại */
+  /* Conversation row */
   .conv { padding: 0 0 0 16px; gap: 14px; align-items: flex-start; }
   .conv:hover { background: transparent; }
   .conv:active { background: var(--hover); }
@@ -434,7 +434,7 @@ button { cursor: pointer; }
   .conv .mini { font-size: var(--fs-s); }
   .conv .badge { min-width: 12px; width: 12px; height: 12px; padding: 0; font-size: 0; border-radius: 50%; }
 
-  /* Màn hình chat */
+  /* Chat screen */
   .chat-head { padding: calc(6px + var(--safe-t)) 6px 6px 2px; gap: 6px; }
   .chat-head .who b { font-size: var(--fs-xl); }
   .chat-head .sub-ch { display: none; }
@@ -448,7 +448,7 @@ button { cursor: pointer; }
   .mode button { padding: 7px 14px; font-size: var(--fs-l); }
   .popover { bottom: 58px; }
 
-  /* Các trang Tổng quan / Nhân viên / Cài đặt */
+  /* Dashboard / Staff / Settings pages */
   .page { padding: calc(14px + var(--safe-t)) 12px 24px; }
   .page-inner { gap: 14px; }
   .page-inner > h1 { font-size: var(--fs-d1) !important; }
@@ -459,7 +459,7 @@ button { cursor: pointer; }
   .user-row .row { gap: 8px; }
 }
 
-/* ---------- Ô chọn (select) đồng bộ với giao diện ---------- */
+/* ---------- Select boxes matching the UI ---------- */
 select { border: 1.5px solid var(--line); border-radius: var(--r-s); background: var(--soft); color: var(--text); padding: 10px 12px; outline: none; min-height: 42px; max-width: 100%; }
 select:focus { border-color: var(--blue); }
 .field select { background: var(--soft); }
@@ -471,7 +471,7 @@ select:focus { border-color: var(--blue); }
   .row.sb select { max-width: 55%; }
 }
 
-/* ---------- Cài đặt dạng danh sách nhóm (iOS/Android/Zalo) ---------- */
+/* ---------- Settings as grouped lists (iOS/Android/Zalo) ---------- */
 .sgroup { display: grid; gap: 14px; }
 .profile { display: flex; align-items: center; gap: 16px; background: var(--panel); border-radius: var(--r-m); padding: 18px 20px; box-shadow: 0 1px 2px rgba(8, 28, 54, .06); }
 .avatar.big { width: 64px; height: 64px; font-size: var(--fs-d2); flex: none; background: var(--blue); color: #fff; display: grid; place-items: center; border-radius: 50%; font-weight: 700; }
@@ -510,7 +510,7 @@ summary::-webkit-details-marker { display: none; }
   .copy { word-break: break-all; font-size: var(--fs-m); }
 }
 
-/* ---------- Thành phần dùng chung (section / frow / addFold) ---------- */
+/* ---------- Shared components (section / frow / addFold) ---------- */
 .stitle { margin: 6px 4px 0; font-size: var(--fs-m); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .stack { display: grid; gap: 12px; }
 .stack .field { margin: 0; }
@@ -526,7 +526,7 @@ summary::-webkit-details-marker { display: none; }
   .fold.plain > summary { width: 100%; }
 }
 
-/* ---------- Cài đặt dạng danh mục + trang con ---------- */
+/* ---------- Settings as categories + sub-pages ---------- */
 .ptitle { margin: 0; font-size: var(--fs-d1); }
 .navback { display: inline-flex; align-items: center; gap: 2px; justify-self: start; background: none; border: 0; color: var(--blue); font-size: var(--fs-xl); font-weight: 600; min-height: 44px; padding: 0 8px 0 0; margin: -6px 0 -10px -6px; cursor: pointer; }
 .navback .ico svg { width: 22px; height: 22px; }
@@ -535,13 +535,13 @@ button.srow.link:active { background: var(--hover); }
 @media (hover: hover) { button.srow.link:hover { background: var(--hover); } }
 .slist > button.srow.link:first-child { border-top: 0; }
 
-/* ---------- Menu gõ "/" chọn tin nhắn mẫu ---------- */
+/* ---------- "/" menu for picking message templates ---------- */
 .popover { max-height: min(46vh, 320px); overflow-y: auto; }
 .popover button.on { background: var(--hover); }
 .popover button b .sc { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: var(--r-s); background: var(--soft); color: var(--blue); font-size: var(--fs-s); font-family: ui-monospace, Menlo, Consolas, monospace; }
 @media (max-width: 760px) { .popover button { padding: 12px 14px; min-height: 52px; } }
 
-/* ---------- Luôn vừa bề ngang màn hình (không tràn, không cuộn ngang) ---------- */
+/* ---------- Always fit the screen width (no overflow, no horizontal scroll) ---------- */
 .page-inner { grid-template-columns: minmax(0, 1fr); }
 .page-inner > *, .tiles > *, .card, .slist, .sgroup { min-width: 0; }
 .tile .tv, .tile .tl, .tile .ts { overflow-wrap: anywhere; }
@@ -556,7 +556,7 @@ button.srow.link:active { background: var(--hover); }
 .srow .grow { min-width: 0; }
 .srow .st, .srow .ss { overflow-wrap: anywhere; }
 
-/* ---------- Màn chat liền mạch: đầu trang, tin nhắn, ô soạn cùng một mặt phẳng ---------- */
+/* ---------- Seamless chat screen: header, messages and composer on one plane ---------- */
 :root { --pill: rgba(8, 28, 54, .08); }
 :root[data-theme="dark"] { --pill: rgba(255, 255, 255, .10); }
 .chat-main, .chat-head, .msgs, .composer { background: var(--bg); }
@@ -588,7 +588,7 @@ button.srow.link:active { background: var(--hover); }
 .chat-main.cut-top .chat-head { box-shadow: 0 1px 0 var(--line); }
 .chat-main.cut-bottom .composer { box-shadow: 0 -1px 0 var(--line); }
 
-/* Thanh tiêu đề + ô soạn = màu "thanh"; vùng tin nhắn = màu nền riêng (khác rõ như Zalo) */
+/* Header + composer use the "bar" colour; the message area has its own background (clearly distinct, like Zalo) */
 .chat-main, .msgs { background: var(--bg); }
 .chat-head, .composer { background: var(--panel); }
 .chat-head { padding-bottom: 10px; box-shadow: 0 1px 0 var(--line); }
@@ -596,7 +596,7 @@ button.srow.link:active { background: var(--hover); }
 .chat-main.cut-top .chat-head, .chat-main.cut-bottom .composer { box-shadow: 0 1px 0 var(--line), 0 2px 6px rgba(0, 0, 0, .12); }
 .chat-main.cut-bottom .composer { box-shadow: 0 -1px 0 var(--line), 0 -2px 6px rgba(0, 0, 0, .12); }
 
-/* ---------- Bảng thông tin khách dùng chung bộ thành phần ---------- */
+/* ---------- Customer info panel uses the shared component set ---------- */
 .info { background: var(--bg); display: grid; gap: 14px; align-content: start; padding: 14px; }
 .info .profile { box-shadow: none; }
 .info .avatar { flex: none; }
@@ -610,7 +610,7 @@ button.srow.link:active { background: var(--hover); }
 .pillt { border-radius: var(--r-full); padding: 1px 8px; }
 @media (max-width: 760px) { .info { padding-top: calc(10px + var(--safe-t)); } }
 
-/* Ghi chú nội bộ nằm trong bảng thông tin khách */
+/* Internal notes inside the customer info panel */
 .notesrow { align-items: flex-start; }
 .notesrow .sico { background: var(--note); color: var(--warn-t); }
 .nt { white-space: pre-wrap; font-weight: 400; }
@@ -620,30 +620,30 @@ button.srow.link:active { background: var(--hover); }
 .srow > select { flex: 1 1 120px; max-width: 100%; }
 .tagrow input { width: 100%; }
 
-/* ---------- Một kiểu duy nhất cho mọi ô nhập (không phụ thuộc đang nằm trong .field hay không) ---------- */
+/* ---------- One single style for every input (whether or not it sits inside .field) ---------- */
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not(:where(.search input)), textarea {
   font: inherit; color: var(--text); background: var(--soft); border: 1.5px solid var(--line); border-radius: var(--r-s); padding: 11px 14px; outline: none; max-width: 100%; }
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not(:where(.search input)):focus, textarea:focus { border-color: var(--blue); background: var(--panel); }
 input::placeholder, textarea::placeholder { color: var(--muted); }
 textarea { resize: vertical; min-height: 44px; }
 .field input, .field textarea, .stack input, .stack textarea, .tagrow input { width: 100%; }
-/* giữ nguyên kiểu riêng của ô tìm kiếm và ô soạn tin */
+/* keep the dedicated style of the search box and the composer */
 .search input { font: inherit; color: var(--text); border: 0; background: transparent; outline: none; }
-/* ô tìm kiếm: chỉ KHUNG NGOÀI có viền, ô nhập bên trong không tự vẽ hộp thứ hai */
+/* search box: only the OUTER frame has a border; the input inside does not draw a second box */
 .search { border: 1.5px solid transparent; }
 .search:focus-within { border-color: var(--blue); background: var(--panel); }
 .compose-row textarea, .compose-row textarea:focus { border: 0; background: transparent; border-radius: 0; padding: 11px 8px; resize: none; min-height: 0; }
-/* dòng có nhãn + điều khiển: nhãn không bị bóp, điều khiển tự xuống hàng khi thiếu chỗ */
+/* rows with label + control: the label is not squeezed; the control wraps when space runs out */
 .srow > .grow { flex: 1 1 130px; min-width: min(130px, 100%); }
 .srow > select { flex: 1 1 150px; width: auto; max-width: 100%; }
 .srow .switch { margin-left: auto; }
 
-/* ---------- Bố cục dòng: không bao giờ bóp chữ thành từng ký tự ---------- */
+/* ---------- Row layout: never squeeze text into single characters ---------- */
 .srow { flex-wrap: nowrap; }
 .srow > .grow { flex: 1 1 0; min-width: 0; }
 .srow .st, .srow .ss { overflow-wrap: break-word; word-break: normal; }
 .srow > .pill, .srow > .btn, .srow > .switch, .srow > .chev { flex: none; }
-/* Dòng có ô chọn: ở chỗ hẹp, ô chọn nằm riêng một hàng đầy chiều rộng dưới tiêu đề */
+/* Rows with a select: in narrow spaces the select takes its own full-width line under the title */
 @media (max-width: 760px) {
   .srow.wide { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px 14px; align-items: center; }
   .srow.wide > .dd { grid-column: 1 / -1; width: 100%; max-width: none; flex: none; }
@@ -653,7 +653,7 @@ textarea { resize: vertical; min-height: 44px; }
 .info .srow { flex-wrap: wrap; }
 .info .srow > .btn { margin-left: auto; }
 
-/* ---------- Dropdown dùng chung (thay <select> gốc) ---------- */
+/* ---------- Shared dropdown (replaces the native <select>) ---------- */
 .dd { position: relative; min-width: 0; }
 .dd-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: var(--r-s); background: var(--soft); color: var(--text); text-align: left; cursor: pointer; }
 .dd-btn:focus-visible, .dd-btn[aria-expanded="true"] { border-color: var(--blue); outline: none; }
@@ -679,11 +679,11 @@ textarea { resize: vertical; min-height: 44px; }
 
 .rail .me { border-radius: var(--r-s); }
 
-/* Bảng thông tin: thuộc tính hidden phải thắng display:grid */
+/* Info panel: the hidden attribute must win over display:grid */
 .info[hidden] { display: none; }
 .info { padding-bottom: calc(14px + var(--safe-b)); }
 
-/* Thanh cuộn một kiểu cho toàn app, theo màu nền (sáng/tối) */
+/* One scrollbar style for the whole app, following the background colour (light/dark) */
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(120, 135, 155, .55) transparent; } }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-track { background: transparent; }
@@ -706,13 +706,13 @@ textarea { resize: vertical; min-height: 44px; }
 .srow.more { color: var(--blue); }
 .srow.more .st { color: var(--blue); font-weight: 600; }
 
-/* Tiêu đề chat trên mobile: nút quay lại là icon-btn, đủ vùng chạm, màu chữ chuẩn (không xanh) */
+/* Mobile chat header: the back button is an icon-btn with a large enough tap area and normal text colour (not blue) */
 @media (max-width: 760px) {
   .chat-head .icon-btn.back { width: 44px; height: 44px; color: var(--text); flex: none; }
   .chat-head .icon-btn.back svg { width: 26px; height: 26px; }
 }
 
-/* ---------- Thanh tiêu đề trang con / bảng thông tin (nền --panel như tiêu đề chat) ---------- */
+/* ---------- Header bar of sub-pages / info panel (--panel background like the chat header) ---------- */
 .navbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: calc(4px + var(--safe-t)) 12px 4px 4px; background: var(--panel); box-shadow: 0 1px 0 var(--line); }
 .navbar .navback { margin: 0; padding: 0; width: 44px; justify-content: center; min-height: 44px; flex: none; }
 .navbar .navback .ico svg { width: 26px; height: 26px; }
@@ -734,7 +734,7 @@ textarea { resize: vertical; min-height: 44px; }
 .chat-head { align-items: center; }
 .navbar { align-items: center; padding-top: var(--safe-t); padding-bottom: 0; }
 
-/* ---------- Bảng thông tin bên phải: khung có nền riêng, bên trong phẳng kiểu thanh bên (không thẻ lồng thẻ) ---------- */
+/* ---------- Right-hand info panel: framed with its own background, flat sidebar style inside (no cards within cards) ---------- */
 .info { background: var(--panel); border-left: 1px solid var(--line); padding: 0 16px calc(20px + var(--safe-b)); gap: 22px; }
 .info > .navbar { margin: 0 -16px; }
 .info .profile { flex-direction: column; text-align: center; gap: 10px; padding: 18px 0 2px; background: transparent; box-shadow: none; border-radius: 0; }
@@ -748,18 +748,18 @@ textarea { resize: vertical; min-height: 44px; }
 .info .row-tools { margin-right: -10px; }
 .info .tagrow .tags { margin: 8px 0 10px; }
 
-/* Bảng thông tin: mọi điều khiển cùng một kiểu .field (nhãn nhỏ phía trên), nút chính full-width */
+/* Info panel: every control uses the same .field style (small label above), primary buttons full width */
 .info .isec { border-top: 1px solid var(--line); padding-top: 14px; gap: 14px; }
 .info .isec .field { margin: 0; }
 .btn.full { width: 100%; min-height: 44px; }
 .info .profile .pill { margin-top: 2px; }
 .info .tags { margin: 0 0 8px; }
 
-/* ---------- Tìm kiếm: kết quả tin nhắn, tìm trong hội thoại ---------- */
+/* ---------- Search: message results, find in conversation ---------- */
 mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var(--r-xs); padding: 0 1px; }
 .hits-title { margin: 8px 14px 4px; }
 .conv.hit .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Ô tìm trượt ra ngay trên thanh tiêu đề chat (cùng một hàng, đè lên tên khách) */
+/* The find box slides out over the chat header (same row, covering the customer name) */
 .chat-main { position: relative; }
 .findbar { position: absolute; top: 0; left: 0; right: 0; z-index: 6; box-sizing: border-box; height: calc(var(--head-h) + var(--safe-t)); padding: var(--safe-t) 8px 0 14px;
   display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; overflow: hidden; background: var(--panel); box-shadow: 0 1px 0 var(--line);
@@ -773,7 +773,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 .findbar .icon-btn { flex: none; }
 .bubble-wrap.hit-cur .bubble { box-shadow: 0 0 0 2px var(--blue); }
 
-/* Tìm trong hội thoại: desktop = nút lên/xuống ở thanh trên; mobile (như Zalo) = mũi tên quay lại + ô tìm ở trên, lên/xuống ở thanh dưới */
+/* Find in conversation: desktop = up/down buttons in the top bar; mobile (like Zalo) = back arrow + find box on top, up/down in a bottom bar */
 .findbar { padding-left: 4px; }
 .findbar .fback { display: inline-grid; }
 
@@ -791,7 +791,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 
 @media (hover: none) { .bubble { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; } }
 
-/* Ô tìm mở ra từ mép phải (nút kính lúp) và bị cắt trong khung chat: không quét ngang cả trang */
+/* The find box opens from the right edge (magnifier button) and is clipped to the chat frame: it does not sweep across the page */
 .chat-main { overflow: hidden; }
 .findbar { transform: none; clip-path: inset(0 0 0 100%); transition: clip-path .22s ease, visibility 0s linear .22s; }
 .findbar.open { clip-path: inset(0 0 0 0); transition: clip-path .22s ease; }
@@ -800,7 +800,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
   .findnav.open { clip-path: inset(0); transition: clip-path .22s ease; }
 }
 
-/* ---------- Đợt chuẩn chat: ghim, vuốt, cảm xúc, avatar, hoàn tác, gộp dòng hệ thống ---------- */
+/* ---------- Chat conventions pass: pins, swipe, reactions, avatars, undo, collapsed system lines ---------- */
 .swrap { position: relative; overflow: hidden; }
 .swrap > .conv { position: relative; background: var(--panel); transition: transform .2s ease; }
 .swrap > .conv:hover { background: var(--hover); }
@@ -824,13 +824,13 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 .sysbtn { display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer; font: inherit; align-self: center; }
 .sysbtn svg { width: 14px; height: 14px; }
 
-/* Huy hiệu kênh dùng icon Lucide (không chữ tự dựng) */
+/* Channel badges use Lucide icons (no hand-made letters) */
 .avatar .ch { display: grid; place-items: center; color: #fff; }
 .avatar .ch svg { width: 11px; height: 11px; stroke-width: 2.4; }
 .avatar.sm[class*="ch-"] svg { width: 20px; height: 20px; color: #fff; }
 @media (max-width: 760px) { .conv .avatar .ch svg { width: 13px; height: 13px; } }
 
-/* Nút xuống tin mới nhất (dính đáy vùng tin nhắn, không chiếm chỗ) */
+/* "Jump to latest" button (sticks to the bottom of the message area without taking space) */
 .tolatest { position: sticky; bottom: 12px; align-self: flex-end; flex: none; margin: -44px 12px 0 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line);
   background: var(--panel); color: var(--text); box-shadow: 0 4px 14px rgba(8, 28, 54, .2); display: grid; place-items: center; cursor: pointer; z-index: 3; }
 .tolatest[hidden] { display: none; }
@@ -838,7 +838,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 .tolatest .nb { position: absolute; top: -6px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-full); background: var(--blue); color: #fff; font-size: var(--fs-s); line-height: 20px; text-align: center; box-sizing: border-box; }
 .tolatest .nb[hidden] { display: none; }
 
-/* Điện thoại / cảm xúc: bong bóng không bị đẩy vào sâu */
+/* Phone / reactions: bubbles are not pushed too far inwards */
 @media (hover: none), (max-width: 760px) {
   .row-act > .act { display: none; }
   .bubble-wrap { max-width: 88%; }
@@ -846,17 +846,17 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
   .bubble-wrap .mav { width: 24px; height: 24px; font-size: var(--fs-xs); }
 }
 
-/* Điện thoại: tin nhắn sát mép hơn (lề 8px) */
+/* Phone: messages closer to the edge (8px margin) */
 @media (max-width: 760px) {
   .msgs { padding: 6px 8px 10px; }
   .tolatest { margin-right: 4px; }
 }
 
-/* Nút xuống tin mới nhất: sát mép phải hơn (bù lại lề của khung tin nhắn) */
+/* "Jump to latest" button: closer to the right edge (compensates for the message frame margin) */
 .tolatest { margin-right: -6px; }
 @media (max-width: 760px) { .tolatest { margin-right: -2px; margin-bottom: 0; } }
 
-/* Huy hiệu kênh trên avatar: to rõ hơn */
+/* Channel badge on the avatar: larger and clearer */
 .avatar .ch { width: 22px; height: 22px; right: -4px; bottom: -4px; }
 .avatar .ch svg { width: 14px; height: 14px; }
 .avatar.sm .ch { width: 20px; height: 20px; }
@@ -869,7 +869,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 }
 .bubble-wrap .mav .ch { display: none; }
 
-/* Avatar cạnh tin nhắn của khách: đủ to để nhận ra */
+/* Avatar beside customer messages: large enough to recognise */
 .bubble-wrap.hasav { padding-left: 42px; }
 .bubble-wrap .mav { width: 34px; height: 34px; font-size: var(--fs-l); }
 @media (hover: none), (max-width: 760px) {
@@ -877,13 +877,13 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
   .bubble-wrap .mav { width: 34px; height: 34px; font-size: var(--fs-l); }
 }
 
-/* Điện thoại: lề tin nhắn 12px (8px là quá sát) */
+/* Phone: 12px message margin (8px is too tight) */
 @media (max-width: 760px) {
   .msgs { padding: 8px 12px 10px; }
   .tolatest { margin-right: 2px; }
 }
 
-/* ---------- Đợt nghiệp vụ: menu cố định, ngăn cách, nút cảm xúc, tin ghim, thu hồi, trang mới ---------- */
+/* ---------- Business features pass: fixed menu, separators, reaction button, pinned messages, recall, new pages ---------- */
 [hidden] { display: none !important; }
 .dd-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .dd-menu .emoji-row:only-child { border: 0; margin: 0; padding: 4px; }
@@ -907,7 +907,7 @@ mark.hl { background: rgba(255, 190, 0, .38); color: inherit; border-radius: var
 .remrow, .bkrow { padding: 4px 0; }
 .bkrow { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .fold-body .row.sb { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.dd-menu { border-radius: var(--r-m); } /* menu nổi theo Windows 11: 8px */
+.dd-menu { border-radius: var(--r-m); } /* floating menu in Windows 11 style: 8px */
 .dd-menu:has(.emoji-row) { max-height: calc(100vh - 16px); overflow-x: hidden; }
 .dd-menu .emoji-row { flex-wrap: nowrap; justify-content: space-between; }
 
@@ -944,7 +944,7 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .pinrow .pinsp { width: 16px; flex: none; }
 .pinrow + .pinrow { border-top: 1px solid var(--line); }
 .pinbar .chip.sm { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: var(--fs-s); }
-/* Nhãn nhỏ trong danh sách: cùng chiều cao, icon và chữ thẳng hàng giữa */
+/* Small labels in the list: same height, icon and text vertically centred */
 .minis { align-items: center; }
 .mini { display: inline-flex; align-items: center; gap: 4px; line-height: 18px; height: 20px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
 .mini .ico { margin: 0; flex: none; }
@@ -971,7 +971,7 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .pinpanel .pintext b { font-size: var(--fs-m); color: var(--text); }
 .pinall { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--blue); font: inherit; padding: 10px; cursor: pointer; }
 
-/* Soạn tin: điện thoại giữ MỘT hàng (như cũ); máy tính 2 hàng — thanh công cụ trên, ô nhập + nút gửi dưới */
+/* Composer: phones keep ONE row (as before); desktop uses 2 rows: toolbar on top, input + send button below */
 .ctools, .cinput { display: contents; }
 .c-emoji { order: 0; } .cinput > textarea { order: 1; flex: 1; min-width: 0; } .c-tpl { order: 2; } .c-file { order: 3; } .cinput > .send { order: 4; }
 .c-image { display: none; }
@@ -1002,7 +1002,7 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .chgv em { color: var(--muted); }
 .chgv .arr { color: var(--muted); }
 
-/* Hộp thoại "Chọn nền tảng" */
+/* "Choose a platform" dialog */
 .plat-grid { display: grid; gap: 10px; margin: 12px 0; }
 .plat { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; color: inherit; font: inherit; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-s); }
 .plat:hover { border-color: var(--blue); }
@@ -1018,7 +1018,7 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .langpick button.on { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); font-weight: 600; }
 .langpick img { width: 20px; height: 14px; object-fit: cover; border-radius: var(--r-xs); }
 
-/* ---------- Đăng nhập: chi tiết & chuyển động ---------- */
+/* ---------- Sign-in: details and motion ---------- */
 .login-brand > * { position: relative; z-index: 1; }
 .login-brand::before, .login-brand::after { content: ""; position: absolute; z-index: 0; border-radius: 50%; filter: blur(60px); opacity: .55; pointer-events: none; }
 .login-brand::before { width: 340px; height: 340px; top: -90px; right: -80px; background: color-mix(in srgb, var(--blue) 55%, #fff); animation: drift 14s ease-in-out infinite alternate; }
@@ -1067,7 +1067,7 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
   .login *, .login *::before, .login *::after { animation: none !important; transition: none !important; opacity: 1 !important; }
 }
 
-/* ---------- Giao diện: màu chủ đạo, hình nền khung chat ---------- */
+/* ---------- Appearance: accent colour, chat background ---------- */
 [data-accent="blue"] { --blue: #0068ff; --blue-dark: #0052cc; }
 [data-accent="green"] { --blue: #0b8a5a; --blue-dark: #087048; }
 [data-accent="purple"] { --blue: #6a49f2; --blue-dark: #5236d1; }
@@ -1084,9 +1084,9 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .apad > h3 { margin: 12px 0 10px; font-size: var(--fs-l); color: var(--text2); font-weight: 600; }
 .optrow { display: flex; flex-wrap: wrap; gap: 10px; }
 
-/* Lưới đều: chế độ 3 cột chia đủ bề ngang, hình nền cùng kích thước, tự xuống hàng theo độ rộng */
+/* Even grid: 3-column mode fills the width, wallpapers share one size, wraps according to width */
 
-/* Chọn giao diện: mỗi lựa chọn có hình thu nhỏ riêng (kiểu Ora/Frappe: "Tự động" chia đôi sáng/tối) */
+/* Theme picker: each option has its own thumbnail (Ora/Frappe style: "Automatic" is split light/dark) */
 .optrow.opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .optrow.walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
 .optrow.dots { gap: 8px; }
@@ -1121,10 +1121,10 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .dotb.on .circle svg { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .thumb, .wprev, .circle, .circle svg { transition: none; } }
 
-/* Biến suy ra từ --blue phải tính lại ngay tại phần tử đặt data-theme/data-accent (nếu không sẽ kế thừa giá trị đã tính của :root) */
+/* Variables derived from --blue must be recomputed on the element that sets data-theme/data-accent (otherwise they inherit the value computed at :root) */
 :root, [data-theme], [data-accent] { --blue-soft: color-mix(in srgb, var(--blue) 11%, #fff); --bubble-out: var(--blue-soft); }
 [data-theme="dark"] { --blue-soft: color-mix(in srgb, var(--blue) 26%, #1c1c1e); --bubble-out: color-mix(in srgb, var(--blue) 48%, #1c1c1e); }
-/* Xem trước: một khối tự mang giao diện đang chọn (chưa áp dụng cho cả app) */
+/* Preview: a block that carries the selected appearance itself (not yet applied to the whole app) */
 .pvbox { display: grid; gap: 8px; padding: 16px; color: var(--text); font-family: var(--font); background: var(--wall, var(--bg)); border: 1px solid var(--line); border-radius: var(--r-s); }
 .pv-in, .pv-out { max-width: 82%; padding: 8px 12px; border-radius: var(--r-s); font-size: var(--fs-body); }
 .pv-in { background: var(--bubble-in); border-bottom-left-radius: var(--r-xs); justify-self: start; }
@@ -1139,17 +1139,17 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .pvwrap { padding: 0 16px; }
 .pvwrap .pvbox { margin: 0; }
 
-/* Header chat cao đúng bằng thanh tìm kiếm phủ lên nó (đặt cuối file để thắng các khoảng đệm ở trên) */
+/* The chat header is exactly as tall as the find bar that covers it (at the end of the file to beat the paddings above) */
 .chat-head { box-sizing: border-box; height: calc(var(--head-h) + var(--safe-t)); padding-top: var(--safe-t); padding-bottom: 0; flex: none; }
 
-/* Lề hai bên phải bằng nhau: thanh cuộn không được ăn riêng lề phải */
-@media (max-width: 760px) { /* như điện thoại: cuộn không hiện thanh */
+/* Equal left and right margins: the scrollbar must not eat into the right margin only */
+@media (max-width: 760px) { /* like a phone: scroll without showing the bar */
   .info, .page, .convs, .msgs { scrollbar-width: none; }
   .info::-webkit-scrollbar, .page::-webkit-scrollbar, .convs::-webkit-scrollbar, .msgs::-webkit-scrollbar { display: none; }
 }
 
-/* MỘT quy tắc cho thanh trên cùng: cao --head-h, đứng yên, trái = quay lại, giữa = tiêu đề, phải tối đa 2 nút.
-   Danh sách tin nhắn: ô tìm kiếm chính là thanh trên cùng. */
+/* ONE rule for the top bar: height --head-h, stays put, left = back, centre = title, at most 2 buttons on the right.
+   Message list: the search box is the top bar. */
 .navtitle { margin: 0; line-height: 1.3; }
 .navbar { flex: none; }
 .navbar.root { padding-left: 12px; padding-right: 12px; }
@@ -1158,50 +1158,50 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .list-head .search { flex: 1; min-width: 0; }
 @media (min-width: 761px) { .list-head { box-shadow: 0 1px 0 var(--line); margin-bottom: 4px; } }
 
-/* Ô tìm trên thanh trên cùng cao 40px: thanh 56px còn chừa 8px trên và dưới (máy tính 12px) */
+/* The search box in the top bar is 40px: a 56px bar leaves 8px above and below (12px on desktop) */
 .list-head .search, .findbar .search { box-sizing: border-box; height: 40px; }
 .list-head .search input, .findbar .search input { height: 100%; padding-top: 0; padding-bottom: 0; }
 
-/* Điện thoại: ô tìm và hàng lọc là một khối. Trên ô tìm 12px, từ ô tìm tới chữ bộ lọc cũng khoảng 12px */
+/* Phone: search box and filter row form one block. 12px above the box, and about 12px from the box to the filter text */
 @media (max-width: 760px) {
   .list-head { height: calc(56px + var(--safe-t)); padding-top: calc(12px + var(--safe-t)); align-items: flex-start; }
   .chips .chip { padding-top: 8px; padding-bottom: 8px; }
 }
 
-/* Thông tin khách: trong trang chi tiết, tên cụm đã nằm ở thanh trên cùng */
+/* Customer info: on a detail page the group name is already in the top bar */
 .info.detail .sgroup > .stitle { display: none; }
 .info.detail .sgroup > .isec { border-top: 0; }
 
-/* Bảng thông tin khách: dòng bấm được sáng HẾT hàng, sát hai mép bảng (lề trong 16px nằm ở chính dòng) */
+/* Customer info panel: clickable rows highlight the WHOLE row, edge to edge (the 16px inner margin is on the row itself) */
 .info { scrollbar-width: none; }
 .info::-webkit-scrollbar { display: none; }
 .info [data-g='root'] .slist { margin-left: -16px; margin-right: -16px; }
 .info .srow.link { box-sizing: border-box; width: calc(100% + 32px); margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; border-radius: 0; }
 .info [data-g='root'] .slist .srow.link { width: 100%; margin-left: 0; margin-right: 0; }
 
-/* Trang chi tiết của một cụm: nội dung cách thanh trên cùng đúng 16px, bằng lề hai bên */
+/* A group's detail page: content sits exactly 16px below the top bar, matching the side margins */
 .info.detail { gap: 16px; }
 .info.detail .sgroup > .isec { padding-top: 0; }
 .info.detail .sgroup > .slist { border-top: 0; }
-/* khối đứng đầu trang chi tiết không tự thêm đệm trên (vd ô ghi chú khi chưa có ghi chú nào) */
+/* the first block of a detail page adds no top padding of its own (e.g. the note box when there are no notes yet) */
 .info.detail .sgroup > .slist > .fold-body.pad:first-child { padding-top: 0; }
-/* phần tử đầu tiên của mọi cụm chi tiết không có lề/đệm trên riêng (nút "Thêm booking", dòng booking, dòng nhắc việc) */
+/* the first element of every detail group has no top margin/padding of its own ("Add booking" button, booking row, reminder row) */
 .info.detail .sgroup > .isec > :first-child { margin-top: 0; }
 .info.detail .sgroup > .isec > :is(.bkrow, .remrow):first-child { padding-top: 0; }
 
-/* Danh bạ */
+/* Contacts */
 .contacts { display: grid; gap: 14px; min-width: 0; }
 .contacts .srow.link { width: 100%; }
 
-/* Thanh trên có một nút bên phải: chừa 44px bên trái để tiêu đề vẫn nằm giữa */
+/* Top bar with one button on the right: reserve 44px on the left so the title stays centred */
 .navbar.root.has-act .navtitle { padding-left: 44px; }
 .navbar.searching .search { flex: 1; min-width: 0; box-sizing: border-box; height: 40px; }
 .navbar.searching .search input { flex: 1; min-width: 0; height: 100%; padding-top: 0; padding-bottom: 0; }
 
-/* Các nút hành động cuối bảng thông tin đi thành một cụm */
+/* The action buttons at the bottom of the info panel form one cluster */
 .info-actions { gap: 8px; }
 
-/* tin thoại và hàng đợi gửi */
+/* voice messages and the send queue */
 .att-audio { display: block; width: min(260px, 100%); }
 .icon-btn.recording { color: var(--danger); }
 .out-wait { max-width: 100%; }

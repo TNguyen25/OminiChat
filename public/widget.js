@@ -6,18 +6,18 @@
   const form = document.getElementById('form');
   const fileInput = document.getElementById('file');
 
-  // Icon: dùng chung bộ Lucide (icon-set.js) với ứng dụng nhân viên. Không tự vẽ icon.
+  // Icons: the same Lucide set (icon-set.js) as the staff app. Never draw icons by hand.
   document.querySelectorAll('[data-icon]').forEach((el) => {
     const body = window.ICONS && window.ICONS[el.dataset.icon];
     if (body) el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   });
 
   let visitor = null;
-  try { visitor = localStorage.getItem('omnichat_visitor'); } catch { /* chế độ riêng tư */ }
+  try { visitor = localStorage.getItem('omnichat_visitor'); } catch { /* private mode */ }
   if (!visitor) {
     const bytes = crypto.getRandomValues(new Uint8Array(18));
     visitor = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-    try { localStorage.setItem('omnichat_visitor', visitor); } catch { /* bỏ qua */ }
+    try { localStorage.setItem('omnichat_visitor', visitor); } catch { /* ignore */ }
   }
 
   const add = (from, text, attachments = [], id = null) => {
@@ -45,7 +45,7 @@
     msgs.scrollTop = msgs.scrollHeight;
   };
 
-  // Dịch phần chữ tĩnh trong widget.html (khóa = nguyên văn tiếng Việt trong HTML)
+  // Translate the static text in widget.html (key = the exact Vietnamese text in the HTML)
   document.title = tr(document.title);
   for (const el of document.querySelectorAll('#title, small, .hello')) el.textContent = tr(el.textContent.trim());
   for (const el of document.querySelectorAll('[placeholder]')) el.placeholder = tr(el.getAttribute('placeholder'));
@@ -63,7 +63,7 @@
       if (m.type === 'recall') { if (el) el.remove(); return; }
       if (m.type === 'edit') { const s = el && el.querySelector('span'); if (s) s.textContent = m.text; return; }
       add('agent', m.text, m.attachments, m.id);
-    } catch { /* bỏ qua */ }
+    } catch { /* ignore */ }
   };
 
   const send = async (text, attachments) => {
@@ -72,7 +72,7 @@
     if (!r.ok) throw new Error();
   };
 
-  // Hội thoại vừa đóng: mời khách chấm điểm 1–5.
+  // The conversation was just closed: invite the customer to rate it 1–5.
   function askRating() {
     if (msgs.querySelector('.rating:not(.done)')) return;
     const card = document.createElement('div'), title = document.createElement('p'), row = document.createElement('div');
@@ -83,7 +83,7 @@
       b.type = 'button'; b.textContent = n;
       b.addEventListener('click', async () => {
         const r = await fetch(`/public/${key}/rate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor, score: n }) }).catch(() => null);
-        if (r && r.status === 404) return card.remove(); // khảo sát đã bị hủy
+        if (r && r.status === 404) return card.remove(); // the survey has been cancelled
         if (!r || !r.ok) return;
         card.classList.add('done');
         title.textContent = tr('Cảm ơn bạn đã đánh giá.');
@@ -96,12 +96,12 @@
     msgs.scrollTop = msgs.scrollHeight;
   }
 
-  // Sau tin đầu tiên: mời khách để lại thông tin liên hệ (không bắt buộc, chỉ hỏi một lần).
+  // After the first message: invite the customer to leave contact details (optional, asked only once).
   const ASKED = 'omnichat_contact_' + key;
   const askContact = () => {
-    try { if (localStorage.getItem(ASKED)) return; } catch { /* bỏ qua */ }
+    try { if (localStorage.getItem(ASKED)) return; } catch { /* ignore */ }
     if (msgs.querySelector('form.contact')) return;
-    const done = () => { try { localStorage.setItem(ASKED, '1'); } catch { /* bỏ qua */ } };
+    const done = () => { try { localStorage.setItem(ASKED, '1'); } catch { /* ignore */ } };
     const field = (id, type, label, auto) => {
       const i = document.createElement('input');
       i.id = id; i.name = id; i.autocomplete = auto;
@@ -135,7 +135,7 @@
     msgs.scrollTop = msgs.scrollHeight;
   };
 
-  // Gửi một tệp (ảnh chọn từ máy hoặc tin thoại vừa ghi).
+  // Send one file (a picked image or a just-recorded voice message).
   const sendFile = async (f) => {
     if (f.size > 5 * 1024 * 1024) return add('agent', tr('Tệp quá lớn (tối đa 5 MB).'));
     try {

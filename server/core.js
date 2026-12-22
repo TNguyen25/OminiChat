@@ -4,7 +4,7 @@ import { db, now, tx } from './db.js';
 
 export const bus = new EventEmitter();
 
-/* ---------- Mật khẩu & phiên đăng nhập ---------- */
+/* ---------- Passwords and sessions ---------- */
 
 export function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -46,7 +46,7 @@ export function publicUser(u) {
     status: u.status || 'ready', max_load: u.max_load || 0, totp: !!u.totp_secret };
 }
 
-/* ---------- Cài đặt chung, nhật ký ---------- */
+/* ---------- General settings, audit log ---------- */
 
 export const SETTING_DEFAULTS = {
   auto_assign: { on: false },
@@ -62,21 +62,21 @@ export const SETTING_DEFAULTS = {
 export function getSettings() {
   const out = { ...SETTING_DEFAULTS };
   for (const r of db.prepare('SELECT key, value FROM settings').all()) {
-    if (r.key in out) { try { out[r.key] = JSON.parse(r.value); } catch { /* giữ mặc định */ } }
+    if (r.key in out) { try { out[r.key] = JSON.parse(r.value); } catch { /* keep the default */ } }
   }
   return out;
 }
 export function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
 }
-/** Ghi nhật ký. changes = [{ label, from, to }] để bấm vào xem "sửa gì: từ gì → thành gì"; convId để nhảy tới hội thoại. */
+/** Write an audit entry. changes = [{ label, from, to }] so it can be opened to see "what changed: from → to"; convId to jump to the conversation. */
 const short = (v) => String(v ?? '').slice(0, 300);
 export function audit(userId, action, detail = '', changes = [], convId = 0) {
   const ch = changes.filter((c) => short(c.from) !== short(c.to)).slice(0, 20).map((c) => ({ label: c.label, from: short(c.from), to: short(c.to) }));
   db.prepare('INSERT INTO audit (at, user_id, action, detail, changes, conv_id) VALUES (?,?,?,?,?,?)').run(Date.now(), userId, action, String(detail).slice(0, 300), JSON.stringify(ch), convId || 0);
 }
 export const phoneHidden = (user) => getSettings().hide_phone_roles.includes(user.role);
-/** Ẩn email cùng chính sách với số điện thoại. */
+/** Hide email under the same policy as phone numbers. */
 export const maskEmail = (e) => (e ? e.replace(/^(.)[^@]*/, '$1•••') : e);
 export function maskPhone(p) {
   const s = String(p || '');
@@ -87,7 +87,7 @@ export function userChannelIds(userId) {
   return db.prepare('SELECT channel_id FROM user_channels WHERE user_id = ?').all(userId).map((r) => r.channel_id);
 }
 
-/* ---------- Người dùng ---------- */
+/* ---------- Users ---------- */
 
 export function createUser({ username, name, password, role }) {
   const r = db.prepare('INSERT INTO users (username, name, password_hash, role, created_at) VALUES (?,?,?,?,?)')
@@ -95,11 +95,11 @@ export function createUser({ username, name, password, role }) {
   return Number(r.lastInsertRowid);
 }
 
-/* ---------- Quyền xem hội thoại ---------- */
+/* ---------- Conversation visibility ---------- */
 
 /**
- * Admin/Quản lý: thấy tất cả.
- * Nhân viên: thấy hội thoại được giao cho mình, hoặc hội thoại chưa giao thuộc kênh được cấp quyền.
+ * Admin/Manager: see everything.
+ * Agent: sees conversations assigned to them, or unassigned ones on channels they are allowed.
  */
 export function canSee(user, conv, allowedChannels) {
   if (user.role === 'admin' || user.role === 'manager') return true;
@@ -111,7 +111,7 @@ export function canSee(user, conv, allowedChannels) {
   return false;
 }
 
-/* ---------- Khách hàng / Hội thoại / Tin nhắn ---------- */
+/* ---------- Customers / Conversations / Messages ---------- */
 
 const CONV_SELECT = `
   SELECT c.id, c.channel_id, c.customer_id, c.assignee_id, c.status, c.tags, c.unread,
@@ -136,7 +136,7 @@ export const MAX_PINS = 5;
 const pinStmt = () => (pinStmt.s ||= db.prepare('SELECT m.id, m.text, m.created_at, m.direction, m.attachments, u.name AS user_name FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.recalled_at IS NULL'));
 function shapeConv(r) {
   let ids = JSON.parse(r.pins || '[]');
-  if (!ids.length && r.pinned_msg) ids = [r.pinned_msg]; // dữ liệu cũ chỉ có một tin ghim
+  if (!ids.length && r.pinned_msg) ids = [r.pinned_msg]; // old data only has a single pinned message
   const pins = ids.map((id) => pinStmt().get(id)).filter(Boolean).map((m) => ({ id: m.id, text: m.text, at: m.created_at, from: m.direction === 'in' ? 'customer' : 'staff', user_name: m.user_name || '', files: JSON.parse(m.attachments || '[]').length }));
   return { ...r, tags: JSON.parse(r.tags || '[]'), fields: JSON.parse(r.fields || '{}'), pins };
 }
@@ -146,7 +146,7 @@ export function getConversation(id) {
   return r ? shapeConv(r) : null;
 }
 
-/** Chuẩn hóa để tìm không phân biệt hoa/thường và dấu tiếng Việt ("ngoc" khớp "Ngọc"). */
+/** Normalise for search that ignores case and Vietnamese diacritics ("ngoc" matches "Ngọc"). */
 export function norm(s) {
   return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
@@ -169,19 +169,19 @@ export function listConversations(user, { filter = 'all', q = '', channel = null
     if (assignee && assignee !== 'none' && c.assignee_id !== Number(assignee)) return false;
     if (tag && !c.tags.includes(tag)) return false;
     if (since && c.last_message_at < since) return false;
-    if (!contacts && c.snooze_until > t0) return false; // đang hoãn: tạm ẩn khỏi mọi danh sách
+    if (!contacts && c.snooze_until > t0) return false; // snoozed: temporarily hidden from every list
     if (needle && !norm(`${c.customer_name} ${hidePhone ? '' : `${c.phone || ''} ${c.email || ''}`} ${contacts ? '' : c.last_text || ''} ${c.tags.join(' ')}`).includes(needle)) return false;
     return true;
   }).sort((a, b) => (b.pinned - a.pinned)
-    // "Cần trả lời": khách chờ lâu nhất đứng đầu. Các danh sách khác: tin mới nhất đứng đầu.
+    // "Needs reply": the longest-waiting customer first. Other lists: newest message first.
     || (filter === 'waiting' ? a.waiting_since - b.waiting_since : b.last_message_at - a.last_message_at)).slice(0, limit);
 }
 
-/** Tìm trong nội dung tin nhắn. convId = null: tìm toàn bộ hội thoại nhân viên được phép xem. */
+/** Search message content. convId = null: search every conversation the user may see. */
 export function searchMessages(user, q, { convId = null, limit = 40 } = {}) {
   const words = norm(q).match(/[\p{L}\p{N}]+/gu);
   if (!words || words.join('').length < 2) return [];
-  const match = `"${words.join(' ')}"*`; // cụm từ liền nhau, từ cuối khớp tiền tố
+  const match = `"${words.join(' ')}"*`; // consecutive words; the last word matches as a prefix
   const rows = db.prepare(`SELECT m.id, m.conversation_id, m.direction, m.text, m.created_at, m.user_id, su.name AS user_name FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid
     LEFT JOIN users su ON su.id = m.user_id
     WHERE msg_fts MATCH ? ${convId ? 'AND m.conversation_id = ?' : ''} ORDER BY m.id DESC LIMIT 600`).all(...(convId ? [match, convId] : [match]));
@@ -294,21 +294,21 @@ export function touchConversation(convId) {
   bus.emit('conversation', { conversationId: convId });
 }
 
-/** Nhận tin nhắn từ khách (dùng chung cho mọi kênh). */
+/** Receive a message from a customer (shared by all channels). */
 export function receiveInbound(channel, externalId, customerName, text, attachments = []) {
   const convId = getOrCreateConversation(channel, externalId, customerName);
   const message = addMessage(convId, { direction: 'in', text, attachments });
   return { convId, message };
 }
 
-/* ---------- Thống kê (Tổng quan) ---------- */
+/* ---------- Statistics (Dashboard) ---------- */
 
 const DAY = 24 * 3600 * 1000;
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
 /**
- * Mỗi "lượt chờ": từ tin đầu tiên khách nhắn (chưa được trả lời) tới câu trả lời của nhân viên.
- * Tin tự động và tin gửi lỗi không tính là trả lời. first = lượt đầu tiên của hội thoại.
+ * Each "waiting turn": from the customer's first unanswered message to a staff reply.
+ * Automated and failed messages do not count as replies. first = the conversation's first turn.
  */
 export function replyWaits() {
   const rows = db.prepare(`SELECT conversation_id, direction, user_id, created_at FROM messages
@@ -327,8 +327,8 @@ export function replyWaits() {
 }
 
 /**
- * Số liệu trong phạm vi hội thoại mà người dùng được xem.
- * Admin/Quản lý thấy toàn bộ; Nhân viên chỉ thấy phần của mình.
+ * Figures within the conversations the user may see.
+ * Admin/Manager see everything; an agent only sees their own.
  */
 export function computeStats(user) {
   const t = now();
@@ -359,7 +359,7 @@ export function computeStats(user) {
 
   const scores = db.prepare('SELECT conversation_id, score FROM ratings WHERE at >= ?').all(Date.now() - 30 * DAY).filter((r) => ids.has(r.conversation_id));
 
-  // Lượt chờ được trả lời trong 7 ngày qua: riêng lượt đầu, và tính mọi lượt.
+  // Turns answered in the last 7 days: the first turn separately, and all turns.
   const recent = replyWaits().filter((w) => w.at >= week0 && ids.has(w.conversation_id));
   const mid = (list) => (list.length ? list.map((w) => w.wait).sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
   const firsts = recent.filter((w) => w.first);
@@ -392,14 +392,14 @@ export function computeStats(user) {
   };
 }
 
-/* ---------- Kênh ---------- */
+/* ---------- Channels ---------- */
 
 export function getChannelByKey(key) {
   const r = db.prepare('SELECT * FROM channels WHERE key = ? AND active = 1').get(key);
   return r ? { ...r, config: JSON.parse(r.config || '{}') } : null;
 }
 
-/** Tìm kênh theo một trường trong cấu hình (page_id, oa_id) — dùng cho webhook chung của ứng dụng. */
+/** Find a channel by a config field (page_id, oa_id), used by the app-wide shared webhook. */
 export function getChannelByConfig(type, field, value) {
   if (!['page_id', 'oa_id'].includes(field) || value == null) return null;
   const r = db.prepare(`SELECT * FROM channels WHERE type = ? AND active = 1 AND json_extract(config, '$.${field}') = ?`).get(type, String(value));

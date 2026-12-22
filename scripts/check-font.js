@@ -1,5 +1,5 @@
-// RATCHET: cỡ chữ toàn app theo MỘT thang (public/tokens.css). Cấm viết số px trực tiếp cho font-size / font.
-// Cho phép: var(--fs-*), inherit. Ngưỡng = 0.
+// RATCHET: all font sizes follow ONE scale (public/tokens.css). Raw px for font-size / font is forbidden.
+// Allowed: var(--fs-*), inherit. Threshold = 0.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -16,10 +16,10 @@ import { saveFile, getFile, resolveAttachments, ingestRemote, MAX_BYTES } from '
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
-// Cookie không phân biệt cổng giữa các server cùng host (vd. 127.0.0.1), nên đặt tên theo cổng để không đè phiên của nhau.
+// Cookies do not distinguish ports between servers on one host (e.g. 127.0.0.1), so name them after the port to avoid overwriting each other's session.
 const COOKIE = `sid_${PORT}`;
 
-/* ---------- Khởi tạo lần đầu ---------- */
+/* ---------- First-run setup ---------- */
 
 function seed() {
   if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
@@ -42,7 +42,7 @@ function seed() {
 }
 seed();
 
-/* ---------- Tiện ích HTTP ---------- */
+/* ---------- HTTP utilities ---------- */
 
 const app = express();
 app.disable('x-powered-by');
@@ -75,14 +75,14 @@ function parseCookies(header = '') {
   return out;
 }
 
-/** maxAgeSec = null → cookie phiên (hết khi đóng trình duyệt). */
+/** maxAgeSec = null → session cookie (ends when the browser closes). */
 function setSessionCookie(req, res, token, maxAgeSec) {
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.append('Set-Cookie',
     `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${maxAgeSec == null ? '' : `; Max-Age=${maxAgeSec}`}${secure ? '; Secure' : ''}`);
 }
 
-/** Chặn request ghi từ trang khác (CSRF) bằng kiểm tra Origin. */
+/** Block write requests from other sites (CSRF) with an Origin check. */
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.headers.origin;
@@ -113,7 +113,7 @@ function auth(req, res, next) {
   if (core.phoneHidden(user)) { const j = res.json.bind(res); res.json = (o) => j(maskDeep(o)); }
   next();
 }
-/** Ẩn số điện thoại (…) với vai trò bị hạn chế: áp cho mọi phản hồi JSON và sự kiện realtime. */
+/** Mask phone numbers (…) for restricted roles: applied to every JSON response and realtime event. */
 function maskDeep(o) {
   if (Array.isArray(o)) return o.map(maskDeep);
   if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'phone' && typeof v === 'string' ? core.maskPhone(v) : k === 'email' && typeof v === 'string' ? core.maskEmail(v) : maskDeep(v)]));
@@ -124,7 +124,7 @@ const need = (...roles) => (req, res, next) =>
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
-/* ---------- Đăng nhập ---------- */
+/* ---------- Sign-in ---------- */
 
 app.post('/api/login', (req, res) => {
   const username = str(req.body.username, 60);
@@ -141,7 +141,7 @@ app.post('/api/login', (req, res) => {
     if (!verifyTotp(u.totp_secret, code)) return res.status(401).json({ error: 'Mã xác thực không đúng', need_code: true });
   }
   attempts.delete(key);
-  // "Giữ đăng nhập" (mặc định): 30 ngày. Không tick: phiên ngắn 12 giờ và cookie mất khi đóng trình duyệt.
+  // "Keep me signed in" (default): 30 days. Unticked: a short 12-hour session, and the cookie is dropped when the browser closes.
   const remember = req.body.remember !== false;
   const token = core.createSession(u.id, remember ? undefined : 12 * 3600 * 1000);
   setSessionCookie(req, res, token, remember ? 30 * 24 * 3600 : null);
@@ -170,7 +170,7 @@ app.post('/api/me/password', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- Hội thoại ---------- */
+/* ---------- Conversations ---------- */
 
 function loadConv(req, res) {
   const conv = core.getConversation(Number(req.params.id));
@@ -178,7 +178,7 @@ function loadConv(req, res) {
   return conv;
 }
 
-// Danh bạ: mọi khách mà nhân viên được xem (kể cả hội thoại đã đóng hoặc đang hoãn). Số điện thoại được che theo vai trò như các API khác.
+// Contacts: every customer the user may see (including closed or snoozed conversations). Phone numbers are masked by role like other APIs.
 app.get('/api/contacts', auth, (req, res) => {
   const list = core.listConversations(req.user, { contacts: true, limit: 5000, hidePhone: core.phoneHidden(req.user), q: String(req.query.q || '').slice(0, 100) });
   res.json({ contacts: list.map((c) => ({ id: c.id, customer_name: c.customer_name, phone: c.phone, email: c.email, stage: c.stage, tags: c.tags,
@@ -298,8 +298,8 @@ app.patch('/api/conversations/:id', auth, (req, res) => {
     const id = Number(req.body.pin_message) || 0;
     if (id && !core.messageInConversation(id, conv.id)) return res.status(400).json({ error: 'Tin nhắn không thuộc hội thoại này' });
     let pins = (conv.pins || []).map((p) => p.id);
-    if (!id) pins = []; // pin_message: 0 = bỏ hết
-    else pins = [id, ...pins.filter((x) => x !== id)].slice(0, core.MAX_PINS); // ghim mới lên đầu, quá giới hạn thì bỏ tin ghim cũ nhất
+    if (!id) pins = []; // pin_message: 0 = remove all
+    else pins = [id, ...pins.filter((x) => x !== id)].slice(0, core.MAX_PINS); // newest pin first; beyond the limit drop the oldest pin
     db.prepare('UPDATE conversations SET pins = ?, pinned_msg = ? WHERE id = ?').run(JSON.stringify(pins), pins[0] || 0, conv.id);
   }
   if (req.body.unpin_message !== undefined) {
@@ -324,7 +324,7 @@ app.patch('/api/customers/:id', auth, (req, res) => {
   if (!conv || !core.canSee(req.user, conv)) return res.status(404).json({ error: 'Không tìm thấy khách hàng' });
   const name = str(req.body.name, 80) || conv.customer_name;
   let phone = str(req.body.phone, 30);
-  if (phone.includes('•')) phone = conv.phone; // số đang bị ẩn với vai trò này: không ghi đè
+  if (phone.includes('•')) phone = conv.phone; // the number is hidden from this role: do not overwrite it
   if (phone !== conv.phone || req.body.phone_verified === true) db.prepare('UPDATE customers SET phone_self = 0 WHERE id = ?').run(conv.customer_id);
   db.prepare('UPDATE customers SET name = ?, phone = ?, note = ? WHERE id = ?')
     .run(name, phone, str(req.body.note, 1000), conv.customer_id);
@@ -341,7 +341,7 @@ app.patch('/api/customers/:id', auth, (req, res) => {
   res.json({ conversation: core.getConversation(conv.id) });
 });
 
-/* ---------- Tệp đính kèm & Tổng quan ---------- */
+/* ---------- Attachments and Dashboard ---------- */
 
 const rawBody = express.raw({ type: () => true, limit: MAX_BYTES });
 
@@ -353,7 +353,7 @@ app.post('/api/upload', auth, rawBody, (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
-// Địa chỉ tệp là chuỗi ngẫu nhiên khó đoán để kênh ngoài (Facebook/Zalo) và khách tải được.
+// File URLs are random and hard to guess, so external channels (Facebook/Zalo) and customers can download them.
 app.get('/files/:id', (req, res) => {
   const f = getFile(req.params.id);
   if (!f || !fs.existsSync(f.path)) return res.sendStatus(404);
@@ -365,12 +365,12 @@ app.get('/files/:id', (req, res) => {
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'cross-origin',
   });
-  res.sendFile(path.basename(f.path), { root: path.dirname(f.path) }); // hỗ trợ Range để tua được tin thoại
+  res.sendFile(path.basename(f.path), { root: path.dirname(f.path) }); // supports Range so voice messages can be scrubbed
 });
 
 app.get('/api/stats', auth, (req, res) => res.json(core.computeStats(req.user)));
 
-/* ---------- Nhân viên ---------- */
+/* ---------- Staff ---------- */
 
 app.get('/api/users', auth, (req, res) => {
   const rows = db.prepare('SELECT * FROM users ORDER BY active DESC, name').all();
@@ -426,7 +426,7 @@ app.patch('/api/users/:id', auth, need('admin'), (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- Kênh ---------- */
+/* ---------- Channels ---------- */
 
 function baseUrl(req) {
   if (process.env.BASE_URL) return process.env.BASE_URL.replace(/\/$/, '');
@@ -465,7 +465,7 @@ app.post('/api/channels', auth, need('admin'), (req, res) => {
   res.json({ id: createChannel(type, name, cfg) });
 });
 
-/** Telegram: kiểm tra token bằng getMe, tạo kênh rồi đăng ký webhook (Telegram bắt buộc HTTPS). */
+/** Telegram: check the token with getMe, create the channel, then register the webhook (Telegram requires HTTPS). */
 async function telegramConnect(req, token) {
   if (!/^\d{5,}:[\w-]{20,}$/.test(token)) throw new Error('Token không đúng dạng (ví dụ 123456789:AAH…). Lấy từ @BotFather.');
   const me = await telegramApi(token, 'getMe');
@@ -498,7 +498,7 @@ function cleanConfig(type, input = {}, existing) {
   for (const f of CONFIG_FIELDS[type]) {
     if (input[f] === undefined) continue;
     const v = str(input[f], 600);
-    if (v.startsWith('••••')) continue; // giữ nguyên giá trị đã che
+    if (v.startsWith('••••')) continue; // keep the masked value as it was
     out[f] = v;
   }
   return out;
@@ -520,9 +520,9 @@ app.delete('/api/channels/:id', auth, need('admin'), (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- Tin nhắn mẫu ---------- */
+/* ---------- Message templates ---------- */
 
-// Phím tắt gõ "/chao" trong ô soạn tin: chữ thường không dấu, a-z 0-9 _ -, tối đa 20 ký tự.
+// Shortcut typed as "/chao" in the composer: lowercase without diacritics, a-z 0-9 _ -, up to 20 characters.
 const slug = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 20);
 function freeShortcut(base, exceptId = 0) {
   const taken = new Set(db.prepare('SELECT shortcut FROM templates WHERE id != ?').all(exceptId).map((r) => r.shortcut));
@@ -566,7 +566,7 @@ app.delete('/api/templates/:id', auth, need('admin', 'manager'), (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- Thông báo đẩy ---------- */
+/* ---------- Push notifications ---------- */
 
 app.get('/api/push/key', auth, (_req, res) => res.json({ key: vapidPublicKey }));
 app.post('/api/push/subscribe', auth, (req, res) => {
@@ -580,7 +580,7 @@ app.post('/api/push/unsubscribe', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- Khung chat nhúng trên website (khách không cần đăng nhập) ---------- */
+/* ---------- Chat widget embedded on a website (no sign-in for customers) ---------- */
 
 const VISITOR_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -624,7 +624,7 @@ app.post('/public/:key/send', (req, res) => {
   res.json({ ok: true });
 });
 
-// Khách tự để lại thông tin liên hệ (không bắt buộc). Chỉ điền vào ô còn TRỐNG, không ghi đè những gì nhân viên đã nhập.
+// Contact details left by the customer (optional). Only fills EMPTY fields; never overwrites what staff entered.
 app.post('/public/:key/contact', (req, res) => {
   const ch = publicChannel(req, res); if (!ch) return;
   const visitor = String(req.body.visitor || '');
@@ -684,7 +684,7 @@ app.get('/public/:key/stream', (req, res) => {
   req.on('close', () => { clearInterval(ping); webHub.off(event, onMsg); });
 });
 
-/* ---------- Webhook Facebook / Zalo OA ---------- */
+/* ---------- Facebook / Zalo OA webhooks ---------- */
 
 async function fetchName(url, headers, pick) {
   try {
@@ -720,7 +720,7 @@ app.get('/webhook/facebook/:key', (req, res) => {
   res.sendStatus(403);
 });
 
-/** Tải các tệp khách gửi (ảnh/file) về lưu cục bộ vì link của Facebook/Zalo hết hạn sau một thời gian. */
+/** Download the files customers send (images/files) and store them locally, because Facebook/Zalo links expire. */
 async function ingestAll(urls, ch) {
   const out = [];
   for (const u of urls.slice(0, 5)) {
@@ -756,7 +756,7 @@ async function processZalo(ch, b) {
   refineName(ch, String(b.sender.id), convId);
 }
 
-// Kênh tạo thủ công: mỗi kênh một địa chỉ webhook riêng (có key).
+// Manually created channels: each has its own webhook URL (with a key).
 app.post('/webhook/facebook/:key', (req, res) => {
   const ch = core.getChannelByKey(req.params.key);
   if (!ch || ch.type !== 'facebook') return res.sendStatus(404);
@@ -775,7 +775,7 @@ app.post('/webhook/zalo/:key', (req, res) => {
   processZalo(ch, b).catch((e) => console.error('zalo webhook', e));
 });
 
-// Kênh kết nối bằng đăng nhập: một webhook chung cho cả ứng dụng, tìm kênh theo mã Trang / OA.
+// Channels connected by signing in: one webhook for the whole app; the channel is found by Page / OA id.
 app.get('/webhook/facebook', (req, res) => {
   const vt = getPlatform('facebook').verify_token;
   if (vt && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === vt) return res.type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
@@ -796,7 +796,7 @@ app.post('/webhook/facebook', (req, res) => {
 
 app.post('/webhook/zalo', (req, res) => {
   const p = getPlatform('zalo');
-  // Webhook chung nhận tin của mọi OA nên BẮT BUỘC có chữ ký (verifyZaloSignature mặc định bỏ qua khi chưa có OA Secret Key).
+  // The shared webhook receives every OA, so a signature is REQUIRED (verifyZaloSignature skips by default when there is no OA Secret Key).
   if (!p.oa_secret || !p.app_id) return res.sendStatus(403);
   if (!verifyZaloSignature(req.rawBody, req.headers['x-zevent-signature'], { app_id: p.app_id, oa_secret: p.oa_secret }, req.body?.timestamp)) return res.sendStatus(403);
   res.sendStatus(200);
@@ -813,7 +813,7 @@ app.post('/webhook/telegram/:key', (req, res) => {
   if (!want.length || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.sendStatus(403);
   res.sendStatus(200);
   const m = req.body?.message;
-  if (!m?.chat?.id || m.chat.type !== 'private') return; // chỉ nhận chat riêng với bot
+  if (!m?.chat?.id || m.chat.type !== 'private') return; // only private chats with the bot
   (async () => {
     const fileId = m.photo?.length ? m.photo[m.photo.length - 1].file_id : m.document?.file_id;
     let attachments = [];
@@ -828,7 +828,7 @@ app.post('/webhook/telegram/:key', (req, res) => {
   })().catch((e) => console.error('telegram webhook', e));
 });
 
-/* ---------- Tệp tĩnh (PWA) ---------- */
+/* ---------- Static files (PWA) ---------- */
 
 app.use(express.static(path.join(root, 'public'), {
   setHeaders(res, file) {
@@ -837,12 +837,12 @@ app.use(express.static(path.join(root, 'public'), {
   },
 }));
 
-// Các màn hình của app có địa chỉ riêng (xem router trong public/app.js): đều trả về cùng một trang.
+// The app screens have their own addresses (see the router in public/app.js): all return the same page.
 app.get(/^\/(chat|contacts|overview|settings)(\/[^/]*)?$/, (_req, res) => {
   res.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'public', 'index.html'));
 });
 
-/* ---------- Ghi chú nội bộ: sửa / xóa (người viết, hoặc quản trị viên/quản lý) ---------- */
+/* ---------- Internal notes: edit / delete (author, or admin/manager) ---------- */
 
 function loadNote(req, res) {
   const msg = core.getMessage(Number(req.params.id));
@@ -852,7 +852,7 @@ function loadNote(req, res) {
   if (msg.user_id !== req.user.id && !['admin', 'manager'].includes(req.user.role)) { res.status(403).json({ error: 'Bạn chỉ sửa được ghi chú của mình' }); return null; }
   return { msg, conv };
 }
-/* Cảm xúc nhanh trên tin nhắn: nội bộ giữa nhân viên, không gửi sang kênh của khách. */
+/* Quick reactions on messages: internal to staff, never sent to the customer's channel. */
 const EMOJI = ['👍', '❤️', '😆', '😮', '😢', '😡'];
 app.post('/api/messages/:id/reaction', auth, (req, res) => {
   const msg = core.getMessage(Number(req.params.id));
@@ -861,7 +861,7 @@ app.post('/api/messages/:id/reaction', auth, (req, res) => {
   const emoji = String(req.body.emoji || '');
   if (emoji && !EMOJI.includes(emoji)) return res.status(400).json({ error: 'Cảm xúc không hợp lệ' });
   const r = { ...msg.reactions };
-  if (emoji && r[req.user.id] !== emoji) r[req.user.id] = emoji; else delete r[req.user.id]; // bấm lại cùng cảm xúc = bỏ
+  if (emoji && r[req.user.id] !== emoji) r[req.user.id] = emoji; else delete r[req.user.id]; // pressing the same reaction again removes it
   db.prepare('UPDATE messages SET reactions = ? WHERE id = ?').run(JSON.stringify(r), msg.id);
   const message = core.getMessage(msg.id);
   broadcast(conv, { type: 'message_update', conversation: conv, message });
@@ -892,7 +892,7 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Lỗi máy chủ' });
 });
 
-/* ---------- Realtime (WebSocket cho nhân viên) ---------- */
+/* ---------- Realtime (WebSocket for staff) ---------- */
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
@@ -934,7 +934,7 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-/** Gửi cho mọi người đang mở một hội thoại danh sách ai đang xem / đang soạn tin (tránh hai người trả lời trùng). */
+/** Tell everyone with a conversation open who is viewing / typing (so two people do not both reply). */
 function sendPresence(convId) {
   if (!convId) return;
   const t = now();
@@ -971,7 +971,7 @@ core.bus.on('message', ({ conversationId, message }) => {
   const conv = core.getConversation(conversationId);
   if (!conv) return;
   broadcast(conv, { type: 'message', conversation: conv, message });
-  // Khung chat website của khách: đẩy tin nhân viên (kể cả tin tự động) kèm id; có người đang mở khung chat = khách đã nhận
+  // Customer website chat: push staff messages (including automated ones) with their id; someone having the chat open = the customer received it
   if (message.direction === 'out' && message.status !== 'failed' && conv.channel_type === 'web') {
     const ch = core.getChannel(conv.channel_id), cu = db.prepare('SELECT external_id FROM customers WHERE id = ?').get(conv.customer_id);
     const event = `${ch.key}:${cu.external_id}`;
@@ -999,7 +999,7 @@ function notifyInbound(conv, message) {
 }
 
 setInterval(() => db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now()), 3600e3).unref();
-/* Hết giờ hoãn: hội thoại hiện lại trong danh sách và báo cho mọi máy. */
+/* Snooze expired: the conversation reappears in the list and every device is told. */
 setInterval(() => {
   const due = db.prepare('SELECT id FROM conversations WHERE snooze_until > 0 AND snooze_until <= ?').all(Date.now());
   for (const r of due) { db.prepare('UPDATE conversations SET snooze_until = 0, unread = MAX(unread, 1) WHERE id = ?').run(r.id); core.touchConversation(r.id); }

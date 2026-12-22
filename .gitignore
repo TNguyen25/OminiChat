@@ -1,4 +1,4 @@
-# Dữ liệu chạy thật và bí mật — KHÔNG commit
+# Live data and secrets: do NOT commit
 data/
 *.db
 *.db-shm
@@ -8,7 +8,7 @@ admin-credentials.txt
 .env
 .env.*
 
-# Phụ thuộc và rác
+# Dependencies and junk
 node_modules/
 *.log
 .DS_Store

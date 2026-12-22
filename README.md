@@ -140,6 +140,8 @@ Every ratchet has a threshold of **0 violations**; it may go down, never up. Run
 | `check-images.js` | Images with `loading="lazy"` must have `width` and `height` (no layout shift) |
 | `check-i18n.js` | Every Vietnamese string in `public/*.js` goes through `tr()`, every key has an English translation, and every Vietnamese server error message is translated. A line marked `// i18n-ok` is exempt |
 
+Code comments are written in **English**. UI strings still use the Vietnamese sentence as the translation key.
+
 Need a new icon: add its Lucide name to `USED` in `scripts/build-icons.js`, then run `npm run icons`.
 
 ## Interface

@@ -1,9 +1,9 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
-/* Xem trước liên kết (tiêu đề, mô tả, ảnh) khi nhân viên dán link.
-   Phòng SSRF: chỉ http(s), cổng 80/443, phân giải DNS rồi từ chối mọi địa chỉ nội bộ/loopback/link-local,
-   tự đi theo chuyển hướng (tối đa 3) và kiểm tra lại từng chặng, giới hạn thời gian + dung lượng. */
+/* Link preview (title, description, image) when staff paste a link.
+   SSRF protection: http(s) only, ports 80/443, resolve DNS then reject every internal/loopback/link-local address,
+   follow redirects manually (at most 3) re-checking each hop, with time and size limits. */
 
 const MAX_HTML = 400 * 1024, MAX_IMG = 200 * 1024, TIMEOUT = 5000;
 const cache = new Map(); // url → { at, data }
@@ -79,7 +79,7 @@ export async function linkPreview(rawUrl) {
       const img = await safeFetch(new URL(imgUrl, page.url).href, 'image/*', MAX_IMG);
       const t = img.type.split(';')[0];
       if (/^image\/(png|jpeg|webp|gif)$/.test(t) && img.buf.length < MAX_IMG) image = `data:${t};base64,${img.buf.toString('base64')}`;
-    } catch { /* không có ảnh thì thôi */ }
+    } catch { /* no image is fine */ }
   }
   const data = { url: page.url, domain: new URL(page.url).hostname.replace(/^www\./, ''), site: site.slice(0, 80), title: title.slice(0, 160), description: description.slice(0, 300), image };
   if (!data.title && !data.description) throw new Error('không có thông tin');

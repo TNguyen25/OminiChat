@@ -2,15 +2,15 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 /**
- * Mỗi kênh có 2 phần:
- *  - Nhận tin: webhook gọi core.receiveInbound(...)
- *  - Gửi tin: hàm sendOut() bên dưới
+ * Each channel has 2 parts:
+ * - Inbound: the webhook calls core.receiveInbound(...)
+ * - Outbound: sendOut() below
  *
- * Chỉ dùng API CHÍNH THỨC (Facebook Page, Zalo OA, Web chat). Không dùng kết nối không chính thức
- * tới tài khoản cá nhân để tránh bị khóa tài khoản.
+ * Only OFFICIAL APIs are used (Facebook Page, Zalo OA, web chat). No unofficial connections
+ * to personal accounts, to avoid account bans.
  */
 
-/** Cầu nối realtime cho khung chat nhúng trên website (SSE). */
+/** Realtime bridge for the chat widget embedded on a website (SSE). */
 export const webHub = new EventEmitter();
 webHub.setMaxListeners(0);
 
@@ -27,7 +27,7 @@ async function postJson(url, body, headers = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-/** Gọi Bot API của Telegram. Ném lỗi có thông điệp dễ hiểu. */
+/** Call the Telegram Bot API. Throws an error with a readable message. */
 export async function telegramApi(token, method, body = {}) {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(FETCH_TIMEOUT),
@@ -38,8 +38,8 @@ export async function telegramApi(token, method, body = {}) {
 }
 
 /**
- * Kiểu gửi của Messenger: trong 24 giờ kể từ tin cuối của khách là trả lời thường; từ 24 giờ tới 7 ngày,
- * câu trả lời do NHÂN VIÊN soạn được gắn thẻ Human Agent (Meta cấm dùng cho tin tự động).
+ * Messenger send type: within 24 hours of the customer's last message it is a standard reply; from 24 hours to 7 days,
+ * a reply written by STAFF carries the Human Agent tag (Meta forbids it for automated messages).
  */
 export function facebookEnvelope(lastInAt, human, at = Date.now()) {
   const age = lastInAt ? at - lastInAt : 0;
@@ -49,14 +49,14 @@ export function facebookEnvelope(lastInAt, human, at = Date.now()) {
 }
 
 /**
- * Gửi tin nhắn ra kênh. Trả về { ok, error? }.
+ * Send a message out to the channel. Returns { ok, error? }.
  */
 export async function sendOut(channel, customer, text, attachments = [], baseUrl = '', { human = false, lastInAt = null } = {}) {
   try {
     const abs = (a) => ({ ...a, abs: `${baseUrl}${a.url}` });
     const files = attachments.map(abs);
     if (channel.type === 'web') {
-      return { ok: true }; // tin tới khung chat website được đẩy khi đã lưu (có id), xem server/index.js
+      return { ok: true }; // messages to the website chat are pushed once saved (they have an id), see server/index.js
     }
     if (files.length && !/^https:\/\//.test(baseUrl)) {
       return { ok: false, error: 'Gửi ảnh/tệp ra Facebook/Zalo cần địa chỉ HTTPS công khai (đặt BASE_URL)' };
@@ -108,7 +108,7 @@ export async function sendOut(channel, customer, text, attachments = [], baseUrl
   }
 }
 
-/** Kiểm tra chữ ký webhook Facebook (X-Hub-Signature-256) khi đã cấu hình App Secret. */
+/** Verify the Facebook webhook signature (X-Hub-Signature-256) when an App Secret is configured. */
 export function verifyFacebookSignature(rawBody, header, appSecret) {
   if (!appSecret) return true;
   if (!header || !rawBody) return false;
@@ -118,7 +118,7 @@ export function verifyFacebookSignature(rawBody, header, appSecret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Kiểm tra chữ ký webhook Zalo OA: sha256(appId + body + timestamp + secretKey). */
+/** Verify the Zalo OA webhook signature: sha256(appId + body + timestamp + secretKey). */
 export function verifyZaloSignature(rawBody, header, cfg, timestamp) {
   if (!cfg.oa_secret || !cfg.app_id) return true;
   if (!header) return false;
@@ -130,7 +130,7 @@ export function verifyZaloSignature(rawBody, header, cfg, timestamp) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Che các trường bí mật khi trả cấu hình kênh ra giao diện. */
+/** Mask secret fields before returning channel config to the UI. */
 export function maskConfig(config) {
   const out = {};
   for (const [k, v] of Object.entries(config || {})) {

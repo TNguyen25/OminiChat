@@ -5,7 +5,7 @@ import { db, now, UPLOAD_DIR } from './db.js';
 
 export const MAX_BYTES = 10 * 1024 * 1024;
 
-// Server tự quyết định kiểu tệp theo đuôi + kiểm tra "chữ ký" đầu tệp; không tin Content-Type do client gửi.
+// The server decides the file type from the extension + checks the file signature; the client's Content-Type is not trusted.
 const TYPES = {
   png: { mime: 'image/png', image: true, magic: (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
   jpg: { mime: 'image/jpeg', image: true, magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -42,7 +42,7 @@ export function describe(row) {
   };
 }
 
-/** Lưu tệp; trả về mô tả hoặc ném lỗi có thông điệp tiếng Việt. */
+/** Save a file; returns its description or throws an error with a Vietnamese message. */
 export function saveFile(buffer, rawName, owner, { imageOnly = false, allowAudio = false, maxBytes = MAX_BYTES } = {}) {
   if (!buffer?.length) throw new Error('Tệp trống');
   if (buffer.length > maxBytes) throw new Error(`Tệp quá lớn (tối đa ${Math.round(maxBytes / 1048576)} MB)`);
@@ -63,7 +63,7 @@ export function getFile(id) {
   return row ? { ...row, path: path.join(UPLOAD_DIR, id) } : null;
 }
 
-/** Kiểm tra danh sách tệp client muốn đính kèm: phải tồn tại và do chính người gửi tải lên. */
+/** Check the attachments the client wants to send: they must exist and have been uploaded by the sender. */
 export function resolveAttachments(ids, owner) {
   const out = [];
   for (const id of (Array.isArray(ids) ? ids : []).slice(0, 5)) {
@@ -73,9 +73,9 @@ export function resolveAttachments(ids, owner) {
   return out;
 }
 
-/* ---------- Tải ảnh/tệp từ kênh ngoài (Facebook, Zalo) về lưu cục bộ ---------- */
+/* ---------- Download images/files from external channels (Facebook, Zalo) and store locally ---------- */
 
-// Chỉ tải từ tên miền CDN của chính Facebook/Zalo để tránh bị lợi dụng truy cập địa chỉ nội bộ (SSRF).
+// Only download from Facebook/Zalo's own CDN domains so it cannot be abused to reach internal addresses (SSRF).
 const REMOTE_HOSTS = [/(^|\.)fbcdn\.net$/, /(^|\.)fbsbx\.com$/, /(^|\.)facebook\.com$/, /(^|\.)zdn\.vn$/, /(^|\.)zadn\.vn$/, /(^|\.)zalo\.me$/, /(^|\.)zaloapp\.com$/, /(^|\.)telegram\.org$/];
 
 export async function ingestRemote(url, owner) {
