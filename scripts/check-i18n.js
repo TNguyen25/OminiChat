@@ -24,7 +24,9 @@ const keyOf = (l) => (l.kind === 'q' ? new Function(`return ${l.quote}${l.raw}${
 for (const file of fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.js') && !SKIP.has(f))) {
   const text = fs.readFileSync(path.join(root, 'public', file), 'utf8');
   for (const l of scan(text)) {
-    if (l.kind === 'r' || !hasVi(staticText(l))) continue;
+    // Chữ Việt không dấu ("Ghim", "Xong") cũng phải qua tr(): nhận theo danh sách từ thường gặp.
+    const plain = /(^|\s)(ghim|xong|xem|chia|quay|thoai|khach|luu|xoa|huy)(\s|$)/i.test(staticText(l));
+    if (l.kind === 'r' || !(hasVi(staticText(l)) || plain)) continue;
     const ctx = l.ctx ?? text;
     const wrapped = /tr\($/.test(ctx.slice(Math.max(0, l.start - 3), l.start));
     if (!wrapped) {

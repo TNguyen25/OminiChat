@@ -166,7 +166,17 @@ try {
   assert.equal(stats.waiting, 1);
   assert.equal(stats.inToday, 2); // tin chữ + ảnh của khách
   assert.ok(stats.outToday >= 2 && stats.days.length === 7);
-  assert.ok(stats.medianFirstReplyMs >= 0);
+  assert.ok(stats.medianFirstReplyMs >= 0 && stats.medianReplyMs >= 0 && stats.turnCount >= 1);
+  const mineRow = (await admin.req('GET', '/api/conversations')).data.conversations[0];
+  assert.equal(mineRow.last_sender, null, 'tin cuối là của khách');
+  assert.ok(mineRow.waiting_since > 0 && mineRow.last_in_at >= mineRow.waiting_since, 'chờ tính từ tin đầu chưa trả lời');
+  const { facebookEnvelope } = await import('../server/channels.js');
+  const H = 3600e3, at = Date.now();
+  assert.equal(facebookEnvelope(at - H, true, at).messaging_type, 'RESPONSE');
+  assert.equal(facebookEnvelope(at - 30 * H, true, at).tag, 'HUMAN_AGENT');
+  assert.equal(facebookEnvelope(at - 30 * H, false, at).tag, undefined, 'tin tự động không được gắn Human Agent');
+  assert.equal(facebookEnvelope(at - 200 * H, true, at).tag, undefined);
+  ok('thời gian chờ mỗi lượt và thẻ Human Agent của Messenger');
   const agentStats = (await nv1.req('GET', '/api/stats')).data;
   assert.equal(agentStats.scope, 'mine');
   assert.equal(agentStats.agents.length, 1);
@@ -358,6 +368,42 @@ try {
   await admin.req('PUT', '/api/settings', { hide_phone_roles: [] });
   ok('ẩn số điện thoại với nhân viên (kể cả dò bằng tìm kiếm)');
 
+  // email khách, danh bạ và thẻ liên hệ trên khung chat website
+  const contact = (body) => pub.req('POST', `/public/${web.key}/contact`, { visitor, ...body });
+  const findContact = async (client, q = '') => (await client.req('GET', '/api/contacts?q=' + encodeURIComponent(q))).data.contacts;
+  const wc = (await admin.req('GET', '/api/conversations?filter=all')).data.conversations.find((c) => c.id === convId);
+  assert.ok(wc, 'còn hội thoại của khách web');
+  await admin.req('PATCH', `/api/customers/${wc.customer_id}`, { name: 'Chị Web', phone: '0901234567', note: '', email: '' });
+  assert.equal((await contact({ email: 'khong-phai-email' })).status, 400);
+  assert.equal((await contact({ email: 'khach@example.com', phone: '0999999999', name: 'Tên khác' })).status, 200);
+  let k = (await findContact(admin)).find((x) => x.id === wc.id);
+  assert.equal(k.email, 'khach@example.com');
+  assert.equal(k.phone, '0901234567', 'khách không ghi đè số nhân viên đã nhập');
+  assert.equal(k.customer_name, 'Chị Web', 'khách không ghi đè tên đã có');
+  const selfFlag = async () => (await admin.req('GET', '/api/conversations?filter=all')).data.conversations.find((c) => c.id === convId).phone_self;
+  assert.equal(await selfFlag(), 0, 'số nhân viên nhập không bị coi là chưa xác minh');
+  await admin.req('PATCH', `/api/customers/${wc.customer_id}`, { name: 'Chị Web', phone: '', note: '' });
+  await contact({ phone: '0912345678' });
+  assert.equal(await selfFlag(), 1, 'số khách tự nhập được đánh dấu');
+  await admin.req('PATCH', `/api/customers/${wc.customer_id}`, { name: 'Chị Web', phone: '0901234567', note: '' });
+  assert.equal(await selfFlag(), 0, 'nhân viên sửa số thì hết đánh dấu');
+  await admin.req('PATCH', `/api/customers/${wc.customer_id}`, { name: 'Chị Web', phone: '0901234567', note: '' });
+  assert.equal((await findContact(admin, 'khach@example.com')).length, 1, 'lưu không kèm email thì giữ email cũ; tìm được theo email');
+  const made = await admin.req('POST', '/api/users', { username: 'nvdanhba', name: 'NV danh bạ', password: 'matkhau-danh-ba-1', role: 'agent', channel_ids: [web.id] });
+  assert.equal(made.status, 200);
+  const nvDb = new Client();
+  assert.equal((await nvDb.req('POST', '/api/login', { username: 'nvdanhba', password: 'matkhau-danh-ba-1' })).status, 200);
+  await admin.req('POST', `/api/conversations/${wc.id}/assign`, { user_id: made.data.id });
+  await admin.req('PUT', '/api/settings', { hide_phone_roles: ['agent'] });
+  k = (await findContact(nvDb)).find((x) => x.id === wc.id);
+  assert.ok(k.email.includes('•'), 'email bị che cùng số điện thoại');
+  assert.equal((await findContact(nvDb, 'khach@example.com')).length, 0, 'không dò email qua tìm kiếm');
+  await nvDb.req('PATCH', `/api/customers/${wc.customer_id}`, { name: k.customer_name, phone: k.phone, email: k.email, note: '' });
+  assert.equal((await findContact(admin)).find((x) => x.id === wc.id).email, 'khach@example.com', 'giá trị bị che không ghi đè');
+  await admin.req('PUT', '/api/settings', { hide_phone_roles: [] });
+  assert.equal((await new Client().req('GET', '/api/contacts')).status, 401);
+  ok('email khách, danh bạ, thẻ liên hệ website (không ghi đè, che theo vai trò)');
+
   // nhắc việc
   const rem = await admin.req('POST', `/api/conversations/${cv.id}/reminders`, { due_at: Date.now() + 3600e3, text: 'Gọi lại chị Hà' });
   assert.equal(rem.status, 200);
@@ -403,6 +449,9 @@ try {
   const gc = (await admin.req('GET', '/api/conversations')).data.conversations.find((c) => c.last_text.includes('Xin chào'));
   assert.ok(gc, 'có tin chào tự động');
   assert.equal(gc.first_reply_at, null, 'tin tự động không tính là phản hồi đầu của nhân viên');
+  assert.equal(gc.last_dir, 'in', 'sau tin tự động khách vẫn đang chờ');
+  assert.ok(gc.waiting_since, 'vẫn tính thời gian chờ');
+  assert.ok((await admin.req('GET', '/api/conversations?filter=waiting')).data.conversations.some((c) => c.id === gc.id), 'vẫn nằm trong Cần trả lời');
   await admin.req('PUT', '/api/settings', { greeting: { on: false } });
   ok('tin chào tự động, không làm sai số liệu phản hồi đầu');
 
@@ -554,7 +603,7 @@ try {
     ok('giữ đăng nhập: 30 ngày khi tick, cookie phiên khi bỏ tick');
   }
   // Địa chỉ riêng cho từng màn hình: trả về trang app; không nuốt API/webhook
-  for (const p of ['/chat/12', '/overview', '/settings', '/settings/channels']) {
+  for (const p of ['/chat/12', '/contacts', '/overview', '/settings', '/settings/channels']) {
     const r = await fetch(BASE + p);
     assert.equal(r.status, 200, p);
     assert.match(await r.text(), /<div id="root">/, p);

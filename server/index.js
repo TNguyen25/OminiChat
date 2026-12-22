@@ -116,7 +116,7 @@ function auth(req, res, next) {
 /** Ẩn số điện thoại (…) với vai trò bị hạn chế: áp cho mọi phản hồi JSON và sự kiện realtime. */
 function maskDeep(o) {
   if (Array.isArray(o)) return o.map(maskDeep);
-  if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'phone' && typeof v === 'string' ? core.maskPhone(v) : maskDeep(v)]));
+  if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'phone' && typeof v === 'string' ? core.maskPhone(v) : k === 'email' && typeof v === 'string' ? core.maskEmail(v) : maskDeep(v)]));
   return o;
 }
 const need = (...roles) => (req, res, next) =>
@@ -178,6 +178,13 @@ function loadConv(req, res) {
   return conv;
 }
 
+// Danh bạ: mọi khách mà nhân viên được xem (kể cả hội thoại đã đóng hoặc đang hoãn). Số điện thoại được che theo vai trò như các API khác.
+app.get('/api/contacts', auth, (req, res) => {
+  const list = core.listConversations(req.user, { contacts: true, limit: 5000, hidePhone: core.phoneHidden(req.user), q: String(req.query.q || '').slice(0, 100) });
+  res.json({ contacts: list.map((c) => ({ id: c.id, customer_name: c.customer_name, phone: c.phone, email: c.email, stage: c.stage, tags: c.tags,
+    channel_type: c.channel_type, channel_name: c.channel_name, avatar_color: c.avatar_color, snoozed: c.snooze_until > Date.now() })) });
+});
+
 app.get('/api/conversations', auth, (req, res) => {
   const filter = ['all', 'mine', 'unassigned', 'unread', 'waiting', 'closed'].includes(req.query.filter) ? req.query.filter : 'all';
   const qs = req.query;
@@ -218,7 +225,7 @@ app.post('/api/conversations/:id/messages', auth, wrap(async (req, res) => {
   }
   const channel = core.getChannel(conv.channel_id);
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(conv.customer_id);
-  const result = await sendOut(channel, customer, text, attachments, baseUrl(req));
+  const result = await sendOut(channel, customer, text, attachments, baseUrl(req), { human: true, lastInAt: conv.last_in_at });
   const message = core.addMessage(conv.id, {
     direction: 'out', text, userId: req.user.id, status: result.ok ? 'sent' : 'failed', attachments, replyTo,
   });
@@ -300,8 +307,13 @@ app.patch('/api/customers/:id', auth, (req, res) => {
   const name = str(req.body.name, 80) || conv.customer_name;
   let phone = str(req.body.phone, 30);
   if (phone.includes('•')) phone = conv.phone; // số đang bị ẩn với vai trò này: không ghi đè
+  if (phone !== conv.phone || req.body.phone_verified === true) db.prepare('UPDATE customers SET phone_self = 0 WHERE id = ?').run(conv.customer_id);
   db.prepare('UPDATE customers SET name = ?, phone = ?, note = ? WHERE id = ?')
     .run(name, phone, str(req.body.note, 1000), conv.customer_id);
+  if (req.body.email !== undefined) {
+    const email = str(req.body.email, 120);
+    if (!email.includes('•')) db.prepare('UPDATE customers SET email = ? WHERE id = ?').run(email, conv.customer_id);
+  }
   if (['new', 'quote', 'deposit', 'won', 'lost'].includes(req.body.stage)) db.prepare('UPDATE customers SET stage = ? WHERE id = ?').run(req.body.stage, conv.customer_id);
   if (req.body.fields && typeof req.body.fields === 'object') {
     const f = {}; for (const k of ['people', 'date', 'budget', 'destination']) f[k] = str(req.body.fields[k], 60);
@@ -594,6 +606,24 @@ app.post('/public/:key/send', (req, res) => {
   res.json({ ok: true });
 });
 
+// Khách tự để lại thông tin liên hệ (không bắt buộc). Chỉ điền vào ô còn TRỐNG, không ghi đè những gì nhân viên đã nhập.
+app.post('/public/:key/contact', (req, res) => {
+  const ch = publicChannel(req, res); if (!ch) return;
+  const visitor = String(req.body.visitor || '');
+  if (!VISITOR_RE.test(visitor)) return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
+  if (throttled(`pubc:${req.ip}`, 10, 60e3)) return res.status(429).json({ error: 'Bạn gửi quá nhanh' });
+  const name = str(req.body.name, 60), email = str(req.body.email, 120), phone = str(req.body.phone, 30);
+  if ((email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || (phone && !/^[+\d][\d\s().-]{6,}$/.test(phone))) return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
+  const cu = db.prepare('SELECT * FROM customers WHERE channel_id = ? AND external_id = ?').get(ch.id, visitor);
+  if (!cu) return res.status(404).json({ error: 'Không tìm thấy khách hàng' });
+  if (!cu.phone && phone) db.prepare('UPDATE customers SET phone_self = 1 WHERE id = ?').run(cu.id);
+  db.prepare('UPDATE customers SET name = ?, email = ?, phone = ? WHERE id = ?')
+    .run(name && cu.name === `Khách ${visitor.slice(0, 4)}` ? name : cu.name, cu.email || email, cu.phone || phone, cu.id);
+  const conv = db.prepare('SELECT id FROM conversations WHERE customer_id = ?').get(cu.id);
+  if (conv) core.touchConversation(conv.id);
+  res.json({ ok: true });
+});
+
 app.get('/public/:key/messages', (req, res) => {
   const ch = publicChannel(req, res); if (!ch) return;
   const visitor = String(req.query.visitor || '');
@@ -776,7 +806,7 @@ app.use(express.static(path.join(root, 'public'), {
 }));
 
 // Các màn hình của app có địa chỉ riêng (xem router trong public/app.js): đều trả về cùng một trang.
-app.get(/^\/(chat|overview|settings)(\/[^/]*)?$/, (_req, res) => {
+app.get(/^\/(chat|contacts|overview|settings)(\/[^/]*)?$/, (_req, res) => {
   res.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'public', 'index.html'));
 });
 

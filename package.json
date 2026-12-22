@@ -10,7 +10,7 @@
     "icons": "node scripts/build-icons.js",
     "fonts": "node scripts/build-fonts.js",
     "reset-password": "node scripts/reset-password.js",
-    "check": "node scripts/check-fields.js && node scripts/check-icons.js && node scripts/check-radius.js && node scripts/check-css.js && node scripts/check-images.js && node scripts/check-i18n.js",
+    "check": "node scripts/check-fields.js && node scripts/check-icons.js && node scripts/check-radius.js && node scripts/check-font.js && node scripts/check-css.js && node scripts/check-images.js && node scripts/check-i18n.js",
     "test": "npm run check && node scripts/smoke-test.js"
   },
   "engines": {

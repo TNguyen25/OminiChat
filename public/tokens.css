@@ -13,4 +13,9 @@
 
 /* Chiều cao thanh tiêu đề: tiêu đề chat và thanh tiêu đề bảng bên phải/trang con luôn bằng nhau */
 :root { --head-h: 64px; }
-@media (max-width: 760px) { :root { --head-h: 56px; } }
+/* điện thoại dùng cùng chiều cao: ô tìm 40px cách viền trên và dưới 12px */
+
+/* Thang cỡ chữ DUY NHẤT (ratchet scripts/check-font.js chặn số px trực tiếp).
+   xs huy hiệu/ghi chú nhỏ, s nhãn phụ, m chữ phụ, l điều khiển, body chữ chính, xl tiêu đề dòng/ô nhập điện thoại,
+   2xl tiêu đề, d1/d2 số liệu và chữ cái avatar lớn, icon hình minh họa trang trống. */
+:root { --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-l: 14px; --fs-body: 15px; --fs-xl: 16px; --fs-2xl: 18px; --fs-d1: 22px; --fs-d2: 28px; --fs-icon: 44px; --fs-hero: clamp(26px, 3vw, 36px); }

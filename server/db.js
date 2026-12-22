@@ -118,13 +118,24 @@ if (!/telegram/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'cha
 
 function addColumn(table, column, ddl) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  if (cols.includes(column)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  return true;
 }
 addColumn('templates', 'shortcut', "TEXT NOT NULL DEFAULT ''");
 addColumn('messages', 'edited_at', 'INTEGER');
 addColumn('messages', 'attachments', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('messages', 'reply_to', 'INTEGER');
 addColumn('conversations', 'first_reply_at', 'INTEGER');
+addColumn('customers', 'email', "TEXT NOT NULL DEFAULT ''");
+addColumn('customers', 'phone_self', 'INTEGER NOT NULL DEFAULT 0'); // 1 = khách tự nhập trên website, nhân viên chưa sửa/xác nhận
+// Người gửi tin ở dòng xem trước: NULL = khách, 0 = tin tự động, còn lại = mã nhân viên. Chữ "Bạn/Tự động" do trình duyệt ghép.
+if (addColumn('conversations', 'last_sender', 'INTEGER')) {
+  db.exec(`UPDATE conversations SET last_sender = (SELECT CASE WHEN m.direction = 'out' THEN COALESCE(m.user_id, 0) END
+      FROM messages m WHERE m.conversation_id = conversations.id AND m.direction IN ('in','out') ORDER BY m.id DESC LIMIT 1);
+    UPDATE conversations SET last_text = substr(last_text, 6) WHERE last_sender IS NOT NULL AND last_text LIKE 'Bạn: %';
+    UPDATE conversations SET last_text = substr(last_text, 11) WHERE last_sender IS NOT NULL AND last_text LIKE 'Tự động: %';`);
+}
 addColumn('conversations', 'pinned', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('conversations', 'snooze_until', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'reactions', "TEXT NOT NULL DEFAULT '{}'");

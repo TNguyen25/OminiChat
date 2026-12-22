@@ -21,6 +21,14 @@ if (depth !== 0) violations.push(`app.css  ngoặc không cân bằng (còn ${de
 for (const sel of ['.app', '.listcol', '.main', '.convs', '.msgs', '.chat-head', '.rail']) {
   if (!new RegExp('(^|[\\n,}\\s])' + sel.replace('.', '\\.') + '\\s*[{,]').test(css)) violations.push(`app.css  thiếu quy tắc cho "${sel}"`);
 }
+// Ô nhập nằm trong khung tìm kiếm phải được loại khỏi kiểu chung, nếu không sẽ thành hộp lồng trong hộp.
+for (const m of css.matchAll(/^input:not\(\[type="checkbox"\]\)[^{]*\{/gm)) {
+  if (!m[0].includes(':not(:where(.search input))')) violations.push('app.css  quy tắc ô nhập chung chưa loại trừ ô tìm kiếm');
+}
+// Nút có icon + chữ: khoảng cách nằm ở quy tắc nút chung, không để icon dính chữ.
+if (!/^\.btn \{[^}]*\bgap:/m.test(css)) violations.push('app.css  .btn thiếu gap giữa icon và chữ');
+// Liên kết dùng kiểu nút phải trông như nút (không gạch chân).
+if (!/^\.btn \{[^}]*text-decoration:\s*none/m.test(css)) violations.push('app.css  .btn thiếu text-decoration: none');
 if (violations.length) {
   console.log(`Ratchet "CSS cân bằng & còn đủ quy tắc khung chính": ${violations.length} vi phạm (tối đa 0):`);
   violations.slice(0, 20).forEach((v) => console.log('  ✗ ' + v));

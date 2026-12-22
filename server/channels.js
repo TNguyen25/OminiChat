@@ -38,9 +38,20 @@ export async function telegramApi(token, method, body = {}) {
 }
 
 /**
+ * Kiểu gửi của Messenger: trong 24 giờ kể từ tin cuối của khách là trả lời thường; từ 24 giờ tới 7 ngày,
+ * câu trả lời do NHÂN VIÊN soạn được gắn thẻ Human Agent (Meta cấm dùng cho tin tự động).
+ */
+export function facebookEnvelope(lastInAt, human, at = Date.now()) {
+  const age = lastInAt ? at - lastInAt : 0;
+  return human && age > 24 * 3600e3 && age <= 7 * 24 * 3600e3
+    ? { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' }
+    : { messaging_type: 'RESPONSE' };
+}
+
+/**
  * Gửi tin nhắn ra kênh. Trả về { ok, error? }.
  */
-export async function sendOut(channel, customer, text, attachments = [], baseUrl = '') {
+export async function sendOut(channel, customer, text, attachments = [], baseUrl = '', { human = false, lastInAt = null } = {}) {
   try {
     const abs = (a) => ({ ...a, abs: `${baseUrl}${a.url}` });
     const files = attachments.map(abs);
@@ -59,7 +70,7 @@ export async function sendOut(channel, customer, text, attachments = [], baseUrl
       if (text) bodies.push({ text });
       for (const f of files) bodies.push({ attachment: { type: f.image ? 'image' : 'file', payload: { url: f.abs, is_reusable: false } } });
       for (const message of bodies) {
-        const r = await postJson(url, { recipient, messaging_type: 'RESPONSE', message });
+        const r = await postJson(url, { recipient, ...facebookEnvelope(lastInAt, human), message });
         if (!r.ok) return { ok: false, error: r.data?.error?.message || `Facebook trả về ${r.status}` };
       }
       return { ok: true };

@@ -193,7 +193,7 @@ SUBS.account[2] = () => {
           twofa.replaceChildren(h('div', { class: 'fold-body stack' },
             h('p', { class: 'note' }, tr('Mở ứng dụng xác thực, chọn "Nhập khóa thiết lập" và dán khóa dưới đây:')),
             h('div', { class: 'copy', onclick: () => navigator.clipboard?.writeText(secret).then(() => toast(tr('Đã sao chép khóa'))) }, secret),
-            h('a', { class: 'btn ghost', href: uri }, tr('Mở trong ứng dụng xác thực')),
+            h('a', { class: 'btn ghost', href: uri }, icon('shield-check'), tr('Mở trong ứng dụng xác thực')),
             h('label', { class: 'field' }, h('span', {}, tr('Nhập mã hiện trong ứng dụng để xác nhận')), code),
             h('button', { class: 'btn', onclick: async () => { try { await api('/me/2fa/enable', { method: 'POST', body: { code: code.value } }); S.me.totp = true; toast(tr('Đã bật xác thực 2 lớp')); draw(); } catch (x) { fail(x); } } }, tr('Bật xác thực 2 lớp'))));
         } catch (x) { fail(x); }
@@ -217,10 +217,10 @@ function reportCard() {
   api('/reports/agents?days=30').then(({ agents }) => {
     box.replaceChildren(section(tr('Báo cáo nhân viên (30 ngày)'), ...agents.map((a) => h('div', { class: 'srow' }, initial(a.name),
       h('div', { class: 'grow' }, h('div', { class: 'st' }, a.name),
-        h('div', { class: 'ss' }, tr(`Đang mở {open} · Đã đóng {closed} · Đã gửi {sent} tin · Phản hồi đầu TB {v1}`, { open: a.open, closed: a.closed, sent: a.sent, v1: a.avg_first_reply_min == null ? '—' : tr('{n} phút', { n: a.avg_first_reply_min }) })))))),
+        h('div', { class: 'ss' }, tr(`Đang mở {open} · Đã đóng {closed} · Đã gửi {sent} tin · Phản hồi đầu TB {v1} · Chờ mỗi lượt TB {v2}`, { open: a.open, closed: a.closed, sent: a.sent, v1: fmtDuration(a.avg_first_reply_min == null ? null : a.avg_first_reply_min * 60000), v2: fmtDuration(a.avg_reply_min == null ? null : a.avg_reply_min * 60000) })))))),
     h('div', { class: 'btn-row' },
-      h('a', { class: 'btn ghost', href: '/api/reports/agents.csv?days=30', download: 'bao-cao-nhan-vien.csv' }, tr('Tải báo cáo (CSV)')),
-      h('a', { class: 'btn ghost', href: '/api/bookings.csv', download: 'booking.csv' }, tr('Tải danh sách booking (CSV)'))));
+      h('a', { class: 'btn ghost', href: '/api/reports/agents.csv?days=30', download: 'bao-cao-nhan-vien.csv' }, icon('download'), tr('Tải báo cáo (CSV)')),
+      h('a', { class: 'btn ghost', href: '/api/bookings.csv', download: 'booking.csv' }, icon('download'), tr('Tải danh sách booking (CSV)'))));
   }).catch(() => {});
   return box;
 }
@@ -229,7 +229,9 @@ function reportCard() {
 
 function infoExtras(box, c) {
   const closeBtn = box.lastElementChild;
-  const put = (node) => box.insertBefore(node, closeBtn);
+  // Mỗi khối thuộc một cụm (hoặc màn đầu 'root'); chỉ khối của màn đang mở được hiện.
+  const put = (node, key) => { node.dataset.g = key; node.hidden = key !== (S.infoSub || 'root'); box.insertBefore(node, closeBtn); };
+  const summary = (key, value) => { const el = box.querySelector(`[data-sum="${key}"]`); if (el) el.textContent = value; };
   const alive = () => S.active === c.id && box.isConnected;
   const isec = (title, ...kids) => h('div', { class: 'sgroup' }, h('h2', { class: 'stitle' }, title), h('div', { class: 'isec stack' }, ...kids));
 
@@ -247,11 +249,11 @@ function infoExtras(box, c) {
           fields: Object.fromEntries(Object.entries(fld).map(([k, el]) => [k, el.value])) } })).conversation);
         renderList(); toast(tr('Đã lưu'));
       } catch (x) { fail(x); }
-    } }, tr('Lưu chuyến đi'))));
+    } }, icon('check'), tr('Lưu chuyến đi'))), 'trip');
 
   // Thao tác nhanh (macro)
   const macroBox = h('div', { class: 'sgroup' });
-  put(macroBox);
+  put(macroBox, 'root');
   api('/macros').then(({ macros }) => {
     if (!alive() || !macros.length) { macroBox.remove(); return; }
     macroBox.replaceChildren(h('h2', { class: 'stitle' }, tr('Thao tác nhanh')), h('div', { class: 'isec' }, h('div', { class: 'macros' }, ...macros.map((m) => h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => {
@@ -261,17 +263,18 @@ function infoExtras(box, c) {
 
   // Nhắc việc
   const remBox = h('div', { class: 'sgroup' });
-  put(remBox);
+  put(remBox, 'rem');
   const drawRem = async () => {
     const { reminders } = await api(`/conversations/${c.id}/reminders`);
     if (!alive()) return;
     const txt = text('rem_text', '', tr('Gọi lại tư vấn…'), { maxLength: 200 });
     const ch = snoozeChoices();
     const when = dropdown({ name: 'rem_when', value: '0', options: ch.map(([l], i) => [String(i), l]) });
+    summary('rem', tr(`{n} việc`, { n: reminders.length }));
     remBox.replaceChildren(h('h2', { class: 'stitle' }, tr(`Nhắc việc{v1}`, { v1: reminders.length ? ` (${reminders.length})` : '' })),
       h('div', { class: 'isec stack' },
         ...reminders.map((r) => h('div', { class: 'row sb remrow' }, h('div', { class: 'grow' }, h('div', { class: 'st' }, r.text), h('div', { class: 'ss' }, `${fmtDay(r.due_at)} ${fmtClock(r.due_at)}`)),
-          h('button', { class: 'btn ghost sm', onclick: async () => { try { await api(`/reminders/${r.id}`, { method: 'PATCH', body: {} }); drawRem(); } catch (x) { fail(x); } } }, icon('check'), 'Xong'))),
+          h('button', { class: 'btn ghost sm', onclick: async () => { try { await api(`/reminders/${r.id}`, { method: 'PATCH', body: {} }); drawRem(); } catch (x) { fail(x); } } }, icon('check'), tr('Xong')))),
         h('label', { class: 'field' }, h('span', {}, tr('Việc cần nhớ')), txt),
         h('label', { class: 'field' }, h('span', {}, tr('Nhắc lúc')), when),
         h('button', { class: 'btn ghost full', onclick: async () => {
@@ -282,13 +285,14 @@ function infoExtras(box, c) {
 
   // Booking
   const bkBox = h('div', { class: 'sgroup' });
-  put(bkBox);
+  put(bkBox, 'booking');
   const drawBk = async () => {
     const { bookings } = await api(`/conversations/${c.id}/bookings`);
     if (!alive()) return;
     const tour = text('bk_tour', '', tr('Tour Đà Nẵng 3N2Đ'), { maxLength: 120 }), date = text('bk_date', '', '25/12/2026', { maxLength: 20 });
     const people = text('bk_people', '1', '', { type: 'number', min: 1, inputMode: 'numeric' }), amount = text('bk_amount', '', '0', { type: 'number', min: 0, inputMode: 'numeric' }), deposit = text('bk_deposit', '', '0', { type: 'number', min: 0, inputMode: 'numeric' });
     const st = dropdown({ name: 'bk_status', value: 'hold', options: BOOKING_ST });
+    summary('booking', tr(`{n} booking`, { n: bookings.length }));
     bkBox.replaceChildren(h('h2', { class: 'stitle' }, `Booking${bookings.length ? ` (${bookings.length})` : ''}`),
       h('div', { class: 'isec stack' },
         ...bookings.map((b) => h('div', { class: 'bkrow' },
@@ -307,8 +311,8 @@ function infoExtras(box, c) {
   // Cùng khách ở kênh khác (cùng số điện thoại)
   api(`/conversations/${c.id}/related`).then(({ related }) => {
     if (!alive() || !related.length) return;
-    put(isec(tr('Cùng khách (cùng số điện thoại)'), ...related.map((r) => h('button', { type: 'button', class: 'srow link', onclick: () => openConv(r.id) },
-      h('span', { class: 'sico' }, icon(CH_ICON[r.channel_type] || 'message-circle')), h('div', { class: 'grow' }, h('div', { class: 'st' }, `${r.customer_name} · ${r.channel_name}`), h('div', { class: 'ss' }, r.last_text || '')), icon('chevron-right', 'chev')))));
+    put(isec(tr('Cùng khách (cùng số điện thoại)'), ...(related.some((r) => r.unverified) ? [h('p', { class: 'note' }, tr('Có số do khách tự nhập, chưa xác minh. Hãy hỏi lại trước khi coi là cùng một người.'))] : []), ...related.map((r) => h('button', { type: 'button', class: 'srow link', onclick: () => openConv(r.id) },
+      h('span', { class: 'sico' }, icon(CH_ICON[r.channel_type] || 'message-circle')), h('div', { class: 'grow' }, h('div', { class: 'st' }, `${r.customer_name} · ${r.channel_name}`), h('div', { class: 'ss' }, r.last_text || '')), icon('chevron-right', 'chev')))), 'root');
   }).catch(() => {});
 }
 
@@ -379,10 +383,10 @@ function openBoard() {
     return (tab === 'pin' ? pins : tab === 'note' ? notes : [...pins, ...notes]).sort((a, b) => b.at - a.at);
   };
   const draw = () => {
-    tabs.replaceChildren(...[['all', tr('Tất cả')], ['pin', 'Tin ghim'], ['note', tr('Ghi chú')]].map(([k, l]) => h('button', { type: 'button', role: 'tab', class: 'tab' + (tab === k ? ' on' : ''), 'aria-selected': String(tab === k), onclick: () => { tab = k; draw(); } }, l)));
+    tabs.replaceChildren(...[['all', tr('Tất cả')], ['pin', tr('Tin ghim')], ['note', tr('Ghi chú')]].map(([k, l]) => h('button', { type: 'button', role: 'tab', class: 'tab' + (tab === k ? ' on' : ''), 'aria-selected': String(tab === k), onclick: () => { tab = k; draw(); } }, l)));
     const list = items();
     body.replaceChildren(...(list.length ? list.map((it) => h('div', { class: 'bcard' },
-      h('div', { class: 'bhead' }, initial(it.who), h('div', { class: 'grow' }, h('b', {}, it.who), h('div', { class: 'bkind' }, icon(it.kind === 'pin' ? 'pin' : 'sticky-note'), it.kind === 'pin' ? 'Tin ghim' : tr('Ghi chú nội bộ')))),
+      h('div', { class: 'bhead' }, initial(it.who), h('div', { class: 'grow' }, h('b', {}, it.who), h('div', { class: 'bkind' }, icon(it.kind === 'pin' ? 'pin' : 'sticky-note'), it.kind === 'pin' ? tr('Tin ghim') : tr('Ghi chú nội bộ')))),
       h('div', { class: 'btext' }, it.text),
       h('div', { class: 'bfoot' }, tr(`{v1} lúc {v2}`, { v1: fmtDay(it.at), v2: fmtClock(it.at) }), it.kind === 'pin' ? [' | ', h('button', { type: 'button', class: 'linkbtn', onclick: () => { close(); gotoMsg(it.id); } }, tr('Xem tin nhắn gốc'))] : null)))
       : [h('p', { class: 'note' }, tab === 'note' ? tr('Chưa có ghi chú (chỉ tính các tin đã tải).') : tr('Chưa có tin ghim. Chuột phải vào tin nhắn → Ghim tin nhắn.'))]));

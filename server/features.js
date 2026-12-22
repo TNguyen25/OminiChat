@@ -303,7 +303,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       if (a.type === 'reply' && a.text) {
         const channel = core.getChannel(conv.channel_id), customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(conv.customer_id);
         const body = fillVars(a.text, { customerName: conv.customer_name, phone: conv.phone, agentName: req.user.name });
-        const r = await sendOut(channel, customer, body, [], process.env.BASE_URL || '');
+        const r = await sendOut(channel, customer, body, [], process.env.BASE_URL || '', { human: true, lastInAt: conv.last_in_at });
         core.addMessage(conv.id, { direction: 'out', text: body, userId: req.user.id, status: r.ok ? 'sent' : 'failed' });
       } else applyAction(core.getConversation(conv.id), a.type, a.value, req.user.id);
     }
@@ -405,15 +405,16 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
   function agentReport(days) {
     const since = Date.now() - days * DAY;
     const users = db.prepare("SELECT id, name FROM users WHERE active = 1").all();
-    const firstIn = new Map(db.prepare("SELECT conversation_id, MIN(created_at) AS t FROM messages WHERE direction = 'in' GROUP BY conversation_id").all().map((r) => [r.conversation_id, r.t]));
-    const convs = db.prepare('SELECT id, assignee_id, status, first_reply_at, last_message_at FROM conversations WHERE assignee_id IS NOT NULL').all();
+    const waits = core.replyWaits().filter((w) => w.at >= since); // tính cho người đã trả lời, không phải người đang phụ trách
+    const minutes = (list) => (list.length ? Math.round(list.reduce((a, w) => a + w.wait, 0) / list.length / 60000) : null);
+    const convs = db.prepare('SELECT id, assignee_id, status, last_message_at FROM conversations WHERE assignee_id IS NOT NULL').all();
     const outMap = new Map(db.prepare("SELECT user_id, COUNT(*) AS n FROM messages WHERE direction = 'out' AND user_id IS NOT NULL AND created_at >= ? GROUP BY user_id").all(since).map((r) => [r.user_id, r.n]));
     return users.map((u) => {
       const mine = convs.filter((c) => c.assignee_id === u.id);
-      const waits = mine.filter((c) => c.first_reply_at && c.first_reply_at >= since && firstIn.has(c.id) && c.first_reply_at >= firstIn.get(c.id)).map((c) => c.first_reply_at - firstIn.get(c.id));
+      const own = waits.filter((w) => w.user_id === u.id);
       return { id: u.id, name: u.name, open: mine.filter((c) => c.status === 'open').length,
         closed: mine.filter((c) => c.status === 'closed' && c.last_message_at >= since).length, sent: outMap.get(u.id) || 0,
-        avg_first_reply_min: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length / 60000) : null };
+        avg_first_reply_min: minutes(own.filter((w) => w.first)), avg_reply_min: minutes(own) };
     });
   }
   app.get('/api/reports/agents', auth, need('admin', 'manager'), (req, res) => {
@@ -424,8 +425,8 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const days = Math.min(365, Number(req.query.days) || 30);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="bao-cao-nhan-vien.csv"');
-    res.send(csv([['Nhân viên', 'Đang mở', `Đã đóng (${days} ngày)`, `Tin đã gửi (${days} ngày)`, 'Phản hồi đầu TB (phút)'],
-      ...agentReport(days).map((a) => [a.name, a.open, a.closed, a.sent, a.avg_first_reply_min ?? ''])]));
+    res.send(csv([['Nhân viên', 'Đang mở', `Đã đóng (${days} ngày)`, `Tin đã gửi (${days} ngày)`, 'Phản hồi đầu TB (phút)', 'Chờ mỗi lượt TB (phút)'],
+      ...agentReport(days).map((a) => [a.name, a.open, a.closed, a.sent, a.avg_first_reply_min ?? '', a.avg_reply_min ?? ''])]));
   });
 
   /* ----- Cảnh báo SLA cho quản lý (mỗi lượt khách nhắn chỉ báo một lần) ----- */
@@ -433,7 +434,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const sla = core.getSettings().sla_minutes;
     const rows = db.prepare(`SELECT c.id FROM conversations c WHERE c.status = 'open' AND c.snooze_until < ? AND c.last_message_at < ?
       AND c.last_message_at > c.sla_alerted
-      AND (SELECT direction FROM messages x WHERE x.conversation_id = c.id AND x.direction IN ('in','out') ORDER BY x.id DESC LIMIT 1) = 'in'`)
+      AND (SELECT direction FROM messages x WHERE x.conversation_id = c.id AND x.direction IN ('in','out') AND x.status != 'failed' AND (x.direction = 'in' OR x.user_id IS NOT NULL) ORDER BY x.id DESC LIMIT 1) = 'in'`)
       .all(Date.now(), Date.now() - sla * 60000);
     for (const r of rows) {
       db.prepare('UPDATE conversations SET sla_alerted = ? WHERE id = ?').run(Date.now(), r.id);
@@ -451,7 +452,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const allowed = core.userChannelIds(req.user.id);
     const rows = db.prepare('SELECT c.id FROM conversations c JOIN customers cu ON cu.id = c.customer_id WHERE cu.phone = ? AND c.id != ?').all(conv.phone, conv.id);
     res.json({ related: rows.map((r) => core.getConversation(r.id)).filter((c) => c && core.canSee(req.user, c, allowed))
-      .map((c) => ({ id: c.id, customer_name: c.customer_name, channel_type: c.channel_type, channel_name: c.channel_name, last_text: c.last_text, last_message_at: c.last_message_at })) });
+      .map((c) => ({ id: c.id, customer_name: c.customer_name, channel_type: c.channel_type, channel_name: c.channel_name, unverified: !!(c.phone_self || conv.phone_self), last_text: c.last_text, last_message_at: c.last_message_at })) });
   });
 
   /* ----- Xác thực 2 lớp (TOTP) ----- */

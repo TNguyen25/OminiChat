@@ -49,6 +49,9 @@ export const USED = [
   'trash-2',
   'plug',
   'message-square-text',
+  'user-plus',
+  'download',
+  'contact',
 ];
 const LOGO = 'message-circle-more';
 

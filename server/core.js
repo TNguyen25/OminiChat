@@ -75,6 +75,8 @@ export function audit(userId, action, detail = '', changes = [], convId = 0) {
   db.prepare('INSERT INTO audit (at, user_id, action, detail, changes, conv_id) VALUES (?,?,?,?,?,?)').run(Date.now(), userId, action, String(detail).slice(0, 300), JSON.stringify(ch), convId || 0);
 }
 export const phoneHidden = (user) => getSettings().hide_phone_roles.includes(user.role);
+/** Ẩn email cùng chính sách với số điện thoại. */
+export const maskEmail = (e) => (e ? e.replace(/^(.)[^@]*/, '$1•••') : e);
 export function maskPhone(p) {
   const s = String(p || '');
   return s.length > 5 ? s.slice(0, 3) + '••••' + s.slice(-2) : s ? '••••' : '';
@@ -114,15 +116,20 @@ const CONV_SELECT = `
   SELECT c.id, c.channel_id, c.customer_id, c.assignee_id, c.status, c.tags, c.unread,
          c.last_text, c.last_message_at, c.created_at, c.first_reply_at, c.pinned, c.snooze_until, c.pinned_msg, c.pins,
          (SELECT text FROM messages pm WHERE pm.id = c.pinned_msg) AS pinned_text,
-         (SELECT direction FROM messages x WHERE x.conversation_id = c.id AND x.direction IN ('in','out')
+         (SELECT direction FROM messages x WHERE x.conversation_id = c.id AND x.direction IN ('in','out') AND x.status != 'failed' AND (x.direction = 'in' OR x.user_id IS NOT NULL)
             ORDER BY x.id DESC LIMIT 1) AS last_dir,
-         cu.name AS customer_name, cu.phone AS phone, cu.note AS note, cu.stage AS stage, cu.fields AS fields, cu.avatar_color AS avatar_color,
+         (SELECT MIN(w.created_at) FROM messages w WHERE w.conversation_id = c.id AND w.direction = 'in' AND w.id >
+            COALESCE((SELECT MAX(o.id) FROM messages o WHERE o.conversation_id = c.id AND o.direction = 'out' AND o.status != 'failed' AND o.user_id IS NOT NULL), 0)) AS waiting_since,
+         (SELECT MAX(i.created_at) FROM messages i WHERE i.conversation_id = c.id AND i.direction = 'in') AS last_in_at,
+         c.last_sender, ls.name AS last_sender_name,
+         cu.name AS customer_name, cu.phone AS phone, cu.phone_self AS phone_self, cu.email AS email, cu.note AS note, cu.stage AS stage, cu.fields AS fields, cu.avatar_color AS avatar_color,
          ch.name AS channel_name, ch.type AS channel_type,
          u.name AS assignee_name
   FROM conversations c
   JOIN customers cu ON cu.id = c.customer_id
   JOIN channels ch ON ch.id = c.channel_id
-  LEFT JOIN users u ON u.id = c.assignee_id`;
+  LEFT JOIN users u ON u.id = c.assignee_id
+  LEFT JOIN users ls ON ls.id = c.last_sender`;
 
 export const MAX_PINS = 5;
 const pinStmt = () => (pinStmt.s ||= db.prepare('SELECT m.id, m.text, m.created_at, m.direction, m.attachments, u.name AS user_name FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.recalled_at IS NULL'));
@@ -143,8 +150,8 @@ export function norm(s) {
   return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
 
-export function listConversations(user, { filter = 'all', q = '', channel = null, assignee = '', tag = '', days = 0, limit = 300, hidePhone = false } = {}) {
-  const rows = db.prepare(`${CONV_SELECT} ORDER BY c.last_message_at DESC LIMIT 1000`).all().map(shapeConv);
+export function listConversations(user, { filter = 'all', q = '', channel = null, assignee = '', tag = '', days = 0, limit = 300, hidePhone = false, contacts = false } = {}) {
+  const rows = db.prepare(`${CONV_SELECT} ORDER BY c.last_message_at DESC LIMIT ${contacts ? -1 : 1000}`).all().map(shapeConv);
   const allowed = userChannelIds(user.id);
   const needle = norm(q).trim();
   const since = days > 0 ? Date.now() - days * DAY : 0;
@@ -161,10 +168,12 @@ export function listConversations(user, { filter = 'all', q = '', channel = null
     if (assignee && assignee !== 'none' && c.assignee_id !== Number(assignee)) return false;
     if (tag && !c.tags.includes(tag)) return false;
     if (since && c.last_message_at < since) return false;
-    if (c.snooze_until > t0) return false; // đang hoãn: tạm ẩn khỏi mọi danh sách
-    if (needle && !norm(`${c.customer_name} ${hidePhone ? '' : c.phone || ''} ${c.last_text || ''} ${c.tags.join(' ')}`).includes(needle)) return false;
+    if (!contacts && c.snooze_until > t0) return false; // đang hoãn: tạm ẩn khỏi mọi danh sách
+    if (needle && !norm(`${c.customer_name} ${hidePhone ? '' : `${c.phone || ''} ${c.email || ''}`} ${contacts ? '' : c.last_text || ''} ${c.tags.join(' ')}`).includes(needle)) return false;
     return true;
-  }).sort((a, b) => (b.pinned - a.pinned) || (b.last_message_at - a.last_message_at)).slice(0, limit);
+  }).sort((a, b) => (b.pinned - a.pinned)
+    // "Cần trả lời": khách chờ lâu nhất đứng đầu. Các danh sách khác: tin mới nhất đứng đầu.
+    || (filter === 'waiting' ? a.waiting_since - b.waiting_since : b.last_message_at - a.last_message_at)).slice(0, limit);
 }
 
 /** Tìm trong nội dung tin nhắn. convId = null: tìm toàn bộ hội thoại nhân viên được phép xem. */
@@ -172,7 +181,8 @@ export function searchMessages(user, q, { convId = null, limit = 40 } = {}) {
   const words = norm(q).match(/[\p{L}\p{N}]+/gu);
   if (!words || words.join('').length < 2) return [];
   const match = `"${words.join(' ')}"*`; // cụm từ liền nhau, từ cuối khớp tiền tố
-  const rows = db.prepare(`SELECT m.id, m.conversation_id, m.direction, m.text, m.created_at FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid
+  const rows = db.prepare(`SELECT m.id, m.conversation_id, m.direction, m.text, m.created_at, m.user_id, su.name AS user_name FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid
+    LEFT JOIN users su ON su.id = m.user_id
     WHERE msg_fts MATCH ? ${convId ? 'AND m.conversation_id = ?' : ''} ORDER BY m.id DESC LIMIT 600`).all(...(convId ? [match, convId] : [match]));
   const allowed = userChannelIds(user.id);
   const convCache = new Map();
@@ -182,7 +192,7 @@ export function searchMessages(user, q, { convId = null, limit = 40 } = {}) {
     const c = conv(m.conversation_id);
     if (!c) continue;
     out.push({ id: m.id, conversation_id: m.conversation_id, direction: m.direction, created_at: m.created_at,
-      text: m.text, customer_name: c.customer_name, channel_type: c.channel_type, avatar_color: c.avatar_color });
+      text: m.text, user_id: m.user_id, user_name: m.user_name, customer_name: c.customer_name, channel_type: c.channel_type, avatar_color: c.avatar_color });
     if (out.length >= limit) break;
   }
   return out;
@@ -248,13 +258,13 @@ export function addMessage(convId, { direction, text = '', userId = null, status
     const r = db.prepare(`INSERT INTO messages (conversation_id, direction, user_id, text, status, created_at, attachments, reply_to)
       VALUES (?,?,?,?,?,?,?,?)`).run(convId, direction, userId, text, status, t, JSON.stringify(attachments), replyTo);
     if (direction === 'in') {
-      db.prepare(`UPDATE conversations SET last_text = ?, last_message_at = ?, unread = unread + 1,
+      db.prepare(`UPDATE conversations SET last_text = ?, last_sender = NULL, last_message_at = ?, unread = unread + 1,
         status = 'open', snooze_until = 0 WHERE id = ?`).run(preview, t, convId);
     } else if (direction === 'out' && auto) {
-      db.prepare('UPDATE conversations SET last_text = ?, last_message_at = ?, last_auto_at = ? WHERE id = ?').run('Tự động: ' + preview, t, t, convId);
+      db.prepare('UPDATE conversations SET last_text = ?, last_sender = 0, last_message_at = ?, last_auto_at = ? WHERE id = ?').run(preview, t, t, convId);
     } else if (direction === 'out') {
-      db.prepare(`UPDATE conversations SET last_text = ?, last_message_at = ?, unread = 0,
-        first_reply_at = COALESCE(first_reply_at, ?) WHERE id = ?`).run('Bạn: ' + preview, t, t, convId);
+      db.prepare(`UPDATE conversations SET last_text = ?, last_sender = ?, last_message_at = ?, unread = 0,
+        first_reply_at = COALESCE(first_reply_at, ?) WHERE id = ?`).run(preview, userId ?? 0, t, status === 'failed' ? null : t, convId);
     }
     return shapeMsg(db.prepare(`${MSG_SELECT} WHERE m.id = ?`).get(r.lastInsertRowid));
   });
@@ -295,6 +305,26 @@ const DAY = 24 * 3600 * 1000;
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
 /**
+ * Mỗi "lượt chờ": từ tin đầu tiên khách nhắn (chưa được trả lời) tới câu trả lời của nhân viên.
+ * Tin tự động và tin gửi lỗi không tính là trả lời. first = lượt đầu tiên của hội thoại.
+ */
+export function replyWaits() {
+  const rows = db.prepare(`SELECT conversation_id, direction, user_id, created_at FROM messages
+    WHERE direction = 'in' OR (direction = 'out' AND user_id IS NOT NULL AND status != 'failed') ORDER BY conversation_id, id`).all();
+  const out = [];
+  let conv = null, since = null, first = true;
+  for (const m of rows) {
+    if (m.conversation_id !== conv) { conv = m.conversation_id; since = null; first = true; }
+    if (m.direction === 'in') since ??= m.created_at;
+    else if (since != null) {
+      out.push({ conversation_id: conv, user_id: m.user_id, at: m.created_at, wait: m.created_at - since, first });
+      since = null; first = false;
+    }
+  }
+  return out;
+}
+
+/**
  * Số liệu trong phạm vi hội thoại mà người dùng được xem.
  * Admin/Quản lý thấy toàn bộ; Nhân viên chỉ thấy phần của mình.
  */
@@ -325,18 +355,10 @@ export function computeStats(user) {
     if (c && m.direction === 'in') byChannel.set(c.channel_name, (byChannel.get(c.channel_name) || 0) + 1);
   }
 
-  // Thời gian phản hồi đầu tiên: từ tin đầu của khách tới câu trả lời đầu tiên (hội thoại có trả lời trong 7 ngày qua).
-  const firstIn = db.prepare(`SELECT conversation_id, MIN(created_at) AS t FROM messages
-    WHERE direction = 'in' GROUP BY conversation_id`).all();
-  const firstInMap = new Map(firstIn.map((r) => [r.conversation_id, r.t]));
-  const waits = [];
-  for (const c of convs) {
-    if (c.first_reply_at && c.first_reply_at >= week0 && firstInMap.has(c.id) && c.first_reply_at >= firstInMap.get(c.id)) {
-      waits.push(c.first_reply_at - firstInMap.get(c.id));
-    }
-  }
-  waits.sort((a, b) => a - b);
-  const median = waits.length ? waits[Math.floor(waits.length / 2)] : null;
+  // Lượt chờ được trả lời trong 7 ngày qua: riêng lượt đầu, và tính mọi lượt.
+  const recent = replyWaits().filter((w) => w.at >= week0 && ids.has(w.conversation_id));
+  const mid = (list) => (list.length ? list.map((w) => w.wait).sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
+  const firsts = recent.filter((w) => w.first);
 
   const agents = db.prepare('SELECT id, name, role FROM users WHERE active = 1').all()
     .filter((u) => user.role !== 'agent' || u.id === user.id)
@@ -354,8 +376,10 @@ export function computeStats(user) {
     waiting: open.filter((c) => c.last_dir === 'in').length,
     inToday, outToday,
     newToday: convs.filter((c) => c.created_at >= today0).length,
-    medianFirstReplyMs: median,
-    repliedCount: waits.length,
+    medianFirstReplyMs: mid(firsts),
+    repliedCount: firsts.length,
+    medianReplyMs: mid(recent),
+    turnCount: recent.length,
     days,
     agents,
     channels: [...byChannel].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),

@@ -463,11 +463,12 @@ function matchesQuery(c) {
 }
 function mergeConv(conv) {
   const i = S.convs.findIndex((c) => c.id === conv.id);
-  if (conv.snooze_until > Date.now()) { if (i >= 0) S.convs.splice(i, 1); return; } // đang hoãn: ẩn khỏi danh sách
+  if (conv.snooze_until > Date.now() && conv.id !== S.peek) { if (i >= 0) S.convs.splice(i, 1); return; } // đang hoãn: ẩn khỏi danh sách
   const visible = matchesFilter(conv) && matchesQuery(conv);
   if (i >= 0) S.convs[i] = conv; else if (visible) S.convs.push(conv);
   else return;
-  S.convs.sort((a, b) => (b.pinned - a.pinned) || (b.last_message_at - a.last_message_at));
+  S.convs.sort((a, b) => (b.pinned - a.pinned)
+    || (S.filter === 'waiting' ? (a.waiting_since ?? Infinity) - (b.waiting_since ?? Infinity) : b.last_message_at - a.last_message_at));
 }
 
 function onEvent(ev) {
@@ -535,7 +536,7 @@ function beep() {
 /* ---------- Địa chỉ riêng cho từng màn hình (router) ----------
    /  hộp thư · /chat/123 hội thoại · /overview tổng quan · /settings · /settings/channels ...
    Đổi màn hình → pushState; nút Quay lại của trình duyệt/điện thoại → popstate → dựng lại đúng màn hình. */
-const pathOf = () => S.view === 'chats' ? (S.active ? `/chat/${S.active}` : '/') : S.view === 'dash' ? '/overview' : (S.sub ? `/settings/${S.sub}` : '/settings');
+const pathOf = () => S.view === 'chats' ? (S.active ? `/chat/${S.active}` : '/') : S.view === 'contacts' ? '/contacts' : S.view === 'dash' ? '/overview' : (S.sub ? `/settings/${S.sub}` : '/settings');
 function syncUrl() {
   const p = pathOf();
   if (location.pathname === p) return;
@@ -548,14 +549,18 @@ function navBack(fallback) {
   if (history.state?.nav) history.back(); else { fallback(); history.replaceState(null, '', pathOf()); }
 }
 function applyRoute() {
-  const m = location.pathname.match(/^\/(chat|overview|settings)(?:\/([^/]+))?\/?$/);
-  S.view = !m || m[1] === 'chat' ? 'chats' : m[1] === 'overview' ? 'dash' : 'settings';
+  const m = location.pathname.match(/^\/(chat|contacts|overview|settings)(?:\/([^/]+))?\/?$/);
+  S.view = !m || m[1] === 'chat' ? 'chats' : m[1] === 'contacts' ? 'contacts' : m[1] === 'overview' ? 'dash' : 'settings';
   S.active = m && m[1] === 'chat' ? Number(m[2]) || null : null;
   S.sub = m && m[1] === 'settings' && m[2] && (m[2] === 'team' || SUBS[m[2]]) ? m[2] : null;
 }
 window.addEventListener('popstate', () => {
   if (!S.me) return;
+  // đang ở trang chi tiết của thông tin khách: chỉ lùi về danh sách cụm, không tải lại hội thoại
+  if (S.infoSub && S.infoOpen && S.view === 'chats' && location.pathname === `/chat/${S.active}`) { S.infoSub = null; renderInfo(); return; }
   applyRoute();
+  if (S.view !== 'chats') { S.infoOpen = false; S.fromContact = null; }
+  else if (S.fromContact && S.fromContact === S.active) S.infoOpen = !history.state?.chat;
   if (S.view === 'chats' && S.active) openConv(S.active);
   else if (S.view === 'chats' && document.getElementById('listcol')) { wsSend({ type: 'view', id: null }); applyMobileClass(); renderList(); renderChat(); }
   else render();
@@ -572,6 +577,7 @@ function render() {
     h('main', { class: 'main', id: 'main' }));
   $root.replaceChildren(app);
   if (S.view === 'chats') { renderList(); renderChat(); }
+  else if (S.view === 'contacts') renderContacts();
   else if (S.view === 'dash') renderDash();
   else renderSettings();
   updateBadge();
@@ -581,11 +587,12 @@ function render() {
 function renderRail() {
   const btn = (view, ic, label, badge) => h('button', {
     class: 'rail-btn' + (S.view === view ? ' on' : ''), title: label,
-    onclick: () => { S.view = view; S.sub = null; render(); },
+    onclick: () => { S.view = view; S.sub = null; S.fromContact = null; render(); },
   }, icon(ic), h('span', { class: 'label' }, label), badge && h('span', { class: 'dot-badge', 'data-unread': '', hidden: true }, '0'));
   return h('nav', { class: 'rail' },
     h('img', { class: 'me', src: '/icons/icon-192.png', alt: '' }),
     btn('chats', 'message-circle', tr('Tin nhắn'), true),
+    btn('contacts', 'contact', tr('Danh bạ')),
     btn('dash', 'chart-column', tr('Tổng quan')),
     h('div', { class: 'spacer' }),
     btn('settings', 'settings', tr('Cài đặt')));
@@ -598,11 +605,68 @@ const FILTERS = [['all', tr('Tất cả')], ['waiting', tr('Cần trả lời')]
 /** Khách đang chờ nhân viên trả lời bao lâu (chỉ khi tin cuối là của khách). */
 function waitInfo(c) {
   if (c.status !== 'open' || c.last_dir !== 'in') return null;
-  const m = Math.floor((Date.now() - c.last_message_at) / 60000);
+  const m = Math.floor((Date.now() - (c.waiting_since || c.last_message_at)) / 60000);
   const text = m < 1 ? tr('Vừa nhắn') : m < 60 ? tr(`Chờ {m} phút`, { m }) : m < 1440 ? tr(`Chờ {v1} giờ`, { v1: Math.floor(m / 60) }) : tr(`Chờ {v1} ngày`, { v1: Math.floor(m / 1440) });
   const sla = S.me?.limits?.sla_minutes || 15;
   return { text, level: m >= sla ? 'bad' : m >= Math.max(1, Math.ceil(sla / 3)) ? 'warn' : 'ok' };
 }
+/** Dòng xem trước: "Bạn" chỉ khi chính mình gửi, đồng nghiệp thì hiện tên. */
+function senderPrefix(userId, name) {
+  if (userId == null) return '';
+  if (userId === 0) return tr('Tự động: ');
+  return userId === S.me.id ? tr('Bạn: ') : `${name || tr('Nhân viên')}: `;
+}
+
+/**
+ * Hạn trả lời theo quy định của kênh, tính từ tin cuối của khách. Kênh web/Telegram không giới hạn.
+ * Messenger: 24 giờ thường, thẻ Human Agent tới 7 ngày. Zalo OA: miễn phí 48 giờ, API gửi được tới 7 ngày.
+ */
+function replyWindow(c) {
+  const free = { facebook: 24, zalo: 48 }[c.channel_type];
+  if (!free || !c.last_in_at) return null;
+  const hours = (Date.now() - c.last_in_at) / 3600e3, left = (h) => fmtDuration(Math.max(0, h - hours) * 3600e3);
+  const fb = c.channel_type === 'facebook';
+  if (hours < free) {
+    return { level: free - hours <= 4 ? 'warn' : 'ok', text: fb ? tr(`Còn {time} để trả lời thường`, { time: left(free) }) : tr(`Còn {time} gửi tin miễn phí`, { time: left(free) }) };
+  }
+  if (hours < 168) {
+    return { level: 'warn', text: fb ? tr(`Quá 24 giờ: gửi bằng thẻ Human Agent, còn {time}. Không gửi quảng cáo.`, { time: left(168) })
+      : tr(`Quá 48 giờ: Zalo tính phí tin này, còn {time} để gửi`, { time: left(168) }) };
+  }
+  return { level: 'bad', text: tr('Đã quá 7 ngày kể từ tin cuối của khách: kênh có thể từ chối tin gửi đi') };
+}
+function renderWindow() {
+  const bar = document.getElementById('winbar'), c = byId(S.active);
+  if (!bar || !c) return;
+  const w = replyWindow(c);
+  bar.hidden = !w;
+  if (!w) return bar.replaceChildren();
+  bar.className = `winbar ${w.level}`;
+  bar.replaceChildren(icon(w.level === 'ok' ? 'clock' : 'circle-alert'), h('span', {}, w.text));
+}
+
+/** Giao hội thoại ngay từ đầu khung chat. */
+function assignMenu(c, anchor) {
+  const list = [{ id: null, name: tr('— Chưa giao —') }, ...S.users.filter((u) => u.active !== false)];
+  openPopup(anchor, list.map((u) => ({ label: u.id === S.me.id ? u.name + tr(' (tôi)') : u.name, icon: (c.assignee_id ?? null) === u.id ? 'check' : 'user' })), {
+    onPick: async (i) => {
+      closeDd();
+      try {
+        mergeConv((await api(`/conversations/${c.id}/assign`, { method: 'POST', body: { user_id: list[i].id } })).conversation);
+        renderList(); renderHead(); renderInfo(); toast(tr('Đã cập nhật người phụ trách'));
+      } catch (x) { fail(x); }
+    } });
+}
+
+/** Menu ⋯ ở đầu khung chat: các thao tác ít dùng hơn nút Đóng. */
+function headMore(c) {
+  const more = moreMenu(tr('Tùy chọn hội thoại'), [
+    { label: tr('Giao hội thoại'), icon: 'user-plus', run: () => setTimeout(() => assignMenu(c, more), 0) },
+    { label: tr('Tìm trong hội thoại'), icon: 'search', run: () => toggleFind() },
+    { label: tr('Thông tin khách & ghi chú nội bộ'), icon: 'info', run: () => { S.infoOpen = !S.infoOpen; document.getElementById('info').hidden = !S.infoOpen; renderInfo(); } }]);
+  return more;
+}
+
 let searchTimer = null;
 
 const patchConv = async (c, body) => { try { mergeConv((await api(`/conversations/${c.id}`, { method: 'PATCH', body })).conversation); updateBadge(); renderList(); if (S.active === c.id) { renderHead(); renderInfo(); } } catch (x) { fail(x); } };
@@ -634,7 +698,7 @@ function convMenu(c, anchor) {
 function rowWrap(c, row) {
   const wrap = h('div', { class: 'swrap' }), W = 192;
   const acts = h('div', { class: 'swact' },
-    h('button', { type: 'button', class: 'sw pin', onclick: () => { wrap.classList.remove('open'); row.style.transform = ''; patchConv(c, { pinned: !c.pinned }); } }, icon('pin'), c.pinned ? tr('Bỏ ghim') : 'Ghim'),
+    h('button', { type: 'button', class: 'sw pin', onclick: () => { wrap.classList.remove('open'); row.style.transform = ''; patchConv(c, { pinned: !c.pinned }); } }, icon('pin'), c.pinned ? tr('Bỏ ghim') : tr('Ghim')),
     h('button', { type: 'button', class: 'sw snz', onclick: () => { wrap.classList.remove('open'); row.style.transform = ''; snoozeMenu(c, row); } }, icon('alarm-clock'), tr('Hoãn')),
     h('button', { type: 'button', class: 'sw cls', onclick: () => { wrap.classList.remove('open'); row.style.transform = ''; patchConv(c, { status: c.status === 'closed' ? 'open' : 'closed' }); } }, icon('check'), c.status === 'closed' ? tr('Mở lại') : tr('Đóng')));
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); convMenu(c, row); });
@@ -664,7 +728,7 @@ function renderList() {
   if (!col) return;
   let head = col.querySelector('.list-head');
   if (!head) {
-    const input = h('input', { autocomplete: 'off', id: 'search', name: 'search', type: 'search', placeholder: tr('Tìm khách hàng, số điện thoại…'), value: S.q,
+    const input = h('input', { autocomplete: 'off', id: 'search', name: 'search', type: 'search', placeholder: tr('Tìm tên, số điện thoại…'), value: S.q,
       oninput: (e) => {
         S.q = e.target.value;
         clearTimeout(searchTimer);
@@ -683,7 +747,7 @@ function renderList() {
     ...S.hits.map((m) => h('div', { class: 'conv hit', onclick: () => openHit(m, S.q) }, avatar(m),
       h('div', { class: 'meta' },
         h('div', { class: 'top' }, h('span', { class: 'name' }, m.customer_name), h('span', { class: 'time' }, fmtTime(m.created_at))),
-        h('div', { class: 'bot' }, h('span', { class: 'last' }, m.direction === 'out' ? tr('Bạn: ') : '', ...hl(m.text, S.q, true))))))] : [];
+        h('div', { class: 'bot' }, h('span', { class: 'last' }, m.direction === 'out' ? senderPrefix(m.user_id ?? 0, m.user_name) : '', ...hl(m.text, S.q, true))))))] : [];
   if (!S.convs.length && !hitRows.length) {
     box.replaceChildren(h('div', { class: 'empty' }, h('div', { class: 'big' }, icon('message-circle')),
       S.q ? tr('Không tìm thấy kết quả') : tr('Chưa có tin nhắn nào'),
@@ -697,14 +761,15 @@ function renderList() {
   }, avatar(c),
   h('div', { class: 'meta' },
     h('div', { class: 'top' }, h('span', { class: 'name' }, c.customer_name), h('span', { class: 'time' }, fmtTime(c.last_message_at))),
-    h('div', { class: 'bot' }, h('span', { class: 'last' }, c.last_text || '…'),
+    h('div', { class: 'bot' }, h('span', { class: 'last' }, c.last_text ? senderPrefix(c.last_sender, c.last_sender_name) + c.last_text : '…'),
       c.pinned ? icon('pin', 'pinico') : null,
       c.unread ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : c.unread) : null),
     (() => {
       const w = waitInfo(c);
-      const tags = [c.assignee_name ? h('span', { class: 'mini' }, icon('user'), ' ' + c.assignee_name) : (c.status === 'open' ? h('span', { class: 'mini warn' }, tr('Chưa giao')) : null)];
+      // Chỉ ghi tên người phụ trách khi không phải chính mình.
+      const tags = [c.assignee_name ? (c.assignee_id === S.me.id ? null : h('span', { class: 'mini' }, icon('user'), ' ' + c.assignee_name)) : (c.status === 'open' ? h('span', { class: 'mini warn' }, tr('Chưa giao')) : null)].filter(Boolean);
       if (w) tags.unshift(h('span', { class: `mini ${w.level}` }, icon('clock'), ' ' + w.text));
-      return h('div', { class: 'minis' }, ...tags);
+      return tags.length ? h('div', { class: 'minis' }, ...tags) : null;
     })())))), ...hitRows);
 }
 
@@ -712,8 +777,10 @@ function renderList() {
 /* ---------- Khung chat ---------- */
 
 async function openConv(id) {
-  S.view = 'chats'; S.active = id; S.msgs = []; S.noMore = false; S.notesAll = false; S.editNote = null; S.editing = null; S.find = null; S.hl = ''; S.sysOpen = new Set(); S.newBelow = 0;
+  S.view = 'chats'; S.active = id; S.msgs = []; S.noMore = false; S.notesAll = false; S.infoSub = null; S.editNote = null; S.editing = null; S.find = null; S.hl = ''; S.sysOpen = new Set(); S.newBelow = 0;
   S.pending = []; S.replyTo = null;
+  if (S.fromContact !== id) S.fromContact = null;
+  if (S.peek && S.peek !== id) { S.convs = S.convs.filter((c) => c.id !== S.peek); S.peek = null; }
   syncUrl();
   wsSend({ type: 'view', id });
   if (!document.getElementById('main')) render(); else { applyMobileClass(); renderList(); renderChat(); }
@@ -780,7 +847,7 @@ function renderChat() {
     ondragover: (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); chatMain.classList.add('drop'); } },
     ondragleave: (e) => { if (e.target === chatMain) chatMain.classList.remove('drop'); },
     ondrop: (e) => { e.preventDefault(); chatMain.classList.remove('drop'); [...(e.dataTransfer?.files || [])].forEach(addFile); } },
-  h('div', { class: 'chat-head', id: 'head' }), h('div', { class: 'findbar', id: 'findbar', 'aria-hidden': 'true' }), h('div', { class: 'findnav', id: 'findnav', 'aria-hidden': 'true' }), h('div', { class: 'pinbar', id: 'pinbar', hidden: true }), h('div', { class: 'msgs', id: 'msgs', onscroll: (e) => edgeLines(e.currentTarget) }), composer);
+  h('div', { class: 'chat-head', id: 'head' }), h('div', { class: 'findbar', id: 'findbar', 'aria-hidden': 'true' }), h('div', { class: 'findnav', id: 'findnav', 'aria-hidden': 'true' }), h('div', { class: 'pinbar', id: 'pinbar', hidden: true }), h('div', { class: 'msgs', id: 'msgs', onscroll: (e) => edgeLines(e.currentTarget) }), h('div', { class: 'winbar', id: 'winbar', role: 'status', hidden: true }), composer);
   main.replaceChildren(h('div', { class: 'chat' }, chatMain, h('aside', { class: 'info', id: 'info', hidden: !S.infoOpen })));
   renderHead(); renderMessages(true); renderInfo(); renderPending(); renderReplyBar(); renderFind(); 
 }
@@ -812,8 +879,7 @@ function renderFind() {
     h('button', { class: 'icon-btn ' + cls, title: tr('Kết quả mới hơn (Shift+Enter)'), html: svg('chevron-down'), onclick: () => stepFind(-1) })];
   bar.replaceChildren(
     h('button', { class: 'icon-btn fback', title: tr('Đóng tìm kiếm'), html: svg('chevron-left'), onclick: () => toggleFind(false) }),
-    input, h('span', { class: 'cnt findcnt' }), ...step('fdesk'),
-    h('button', { class: 'icon-btn fdesk', title: tr('Đóng tìm kiếm'), html: svg('x'), onclick: () => toggleFind(false) }));
+    h('div', { class: 'search' }, icon('search'), input), h('span', { class: 'cnt findcnt' }), ...step('fdesk'));
   nav.replaceChildren(h('span', { class: 'cnt findcnt' }), h('span', { class: 'grow' }), ...step('fmob'));
   updateFindCount();
 }
@@ -881,12 +947,14 @@ function renderHead() {
     h('button', { class: 'icon-btn back', title: tr('Quay lại'), html: svg('chevron-left'), onclick: () => navBack(() => { S.active = null; wsSend({ type: 'view', id: null }); applyMobileClass(); renderList(); renderChat(); }) }),
     avatar(c, true),
     h('div', { class: 'who' }, h('b', {}, c.customer_name),
-      h('span', {}, `${CH_NAME[c.channel_type] || c.channel_type} · ${c.assignee_name ? tr('Phụ trách: {name}', { name: c.assignee_name }) : tr('Chưa có người phụ trách')}${c.status === 'closed' ? ' · ' + tr('Đã đóng') : ''}`),
+      h('span', {}, h('span', { class: 'sub-ch' }, `${CH_NAME[c.channel_type] || c.channel_type} · `), // điện thoại: ẩn, avatar đã có biểu tượng kênh
+        `${!c.assignee_name ? tr('Chưa có người phụ trách') : c.assignee_id === S.me.id ? tr('Bạn phụ trách') : tr('Phụ trách: {name}', { name: c.assignee_name })}${c.status === 'closed' ? ' · ' + tr('Đã đóng') : ''}`),
       presence),
-    h('button', { class: 'icon-btn', title: tr('Tìm trong hội thoại'), html: svg('search'), onclick: () => toggleFind() }),
-    h('button', { class: 'icon-btn', title: tr('Thông tin khách & ghi chú nội bộ'), html: svg('info'),
-      onclick: () => { S.infoOpen = !S.infoOpen; document.getElementById('info').hidden = !S.infoOpen; renderInfo(); } }));
-  renderPinBar();
+    // Bên phải tối đa 2 nút: Đóng/Mở lại và menu ⋯
+    h('button', { class: 'icon-btn', title: c.status === 'closed' ? tr('Mở lại hội thoại') : tr('Đóng hội thoại'), 'aria-label': c.status === 'closed' ? tr('Mở lại hội thoại') : tr('Đóng hội thoại'),
+      html: svg(c.status === 'closed' ? 'rotate-ccw' : 'check'), onclick: () => patchConv(c, { status: c.status === 'closed' ? 'open' : 'closed' }) }),
+    headMore(c));
+  renderPinBar(); renderWindow();
 }
 /** Thanh tin ghim dưới tiêu đề chat: hiện tin ghim mới nhất. Nhiều tin thì có nút "+N ghim" mở danh sách NỔI phía trên khung chat (không đẩy tin nhắn xuống). */
 function renderPinBar() {
@@ -903,7 +971,7 @@ function renderPinBar() {
   const open = !!S.pinsOpen && pins.length > 1;
   const top = h('div', { class: 'pinrow' }, icon('pin'),
     h('button', { type: 'button', class: 'pintext', onclick: () => gotoMsg(pins[0].id) }, pins.length === 1 ? h('b', {}, tr('Tin nhắn đã ghim')) : null, h('span', {}, pins[0].text || tr('[Ảnh/Tệp]'))),
-    pins.length > 1 ? h('button', { type: 'button', class: 'chip sm', 'aria-expanded': String(open), onclick: () => { S.pinsOpen = !S.pinsOpen; renderPinBar(); } }, `+${pins.length - 1} ghim`, icon(open ? 'chevron-up' : 'chevron-down')) : null,
+    pins.length > 1 ? h('button', { type: 'button', class: 'chip sm', 'aria-expanded': String(open), onclick: () => { S.pinsOpen = !S.pinsOpen; renderPinBar(); } }, tr(`+{n} ghim`, { n: pins.length - 1 }), icon(open ? 'chevron-up' : 'chevron-down')) : null,
     menu(pins[0]));
   const panel = open ? h('div', { class: 'pinpanel' },
     h('div', { class: 'pinphead' }, h('b', {}, tr(`Danh sách ghim ({length})`, { length: pins.length })), h('button', { type: 'button', class: 'linkbtn', onclick: () => { S.pinsOpen = false; renderPinBar(); } }, tr('Thu gọn'), icon('chevron-up'))),
@@ -1424,7 +1492,7 @@ function notesSection(c) {
     ...(S.notesAll ? notes : notes.slice(0, NOTES_PREVIEW)).map((m) => noteRow(m)),
     notes.length > NOTES_PREVIEW ? h('button', { class: 'srow link more', onclick: () => { S.notesAll = !S.notesAll; renderInfo(); } },
       h('div', { class: 'grow st' }, S.notesAll ? tr('Thu gọn') : tr(`Xem tất cả {length} ghi chú`, { length: notes.length })), icon(S.notesAll ? 'chevron-down' : 'chevron-right', 'chev' + (S.notesAll ? ' up' : ''))) : null,
-    h('div', { class: 'fold-body stack pad' }, ta, h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: add }, tr('Thêm ghi chú')))));
+    h('div', { class: 'fold-body stack pad' }, ta, h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: add }, icon('plus'), tr('Thêm ghi chú')))));
 }
 
 function renderInfo() {
@@ -1433,6 +1501,7 @@ function renderInfo() {
   if (!box || box.hidden || !c) return;
   const name = h('input', { autocomplete: 'off', id: 'cu-name', name: 'customer_name', value: c.customer_name });
   const phone = h('input', { autocomplete: 'off', id: 'cu-phone', name: 'phone', value: c.phone, type: 'tel' });
+  const email = h('input', { autocomplete: 'off', id: 'cu-email', name: 'email', value: c.email || '', type: 'email' });
   const note = h('textarea', { autocomplete: 'off', id: 'cu-note', name: 'note', rows: 3, value: c.note });
   const assignee = dropdown({ id: 'cu-assignee', name: 'assignee', value: c.assignee_id ?? '',
     options: [['', tr('— Chưa giao —')], ...S.users.filter((u) => u.active !== false).map((u) => [String(u.id), `${u.name}${u.id === S.me.id ? tr(' (tôi)') : ''}`])],
@@ -1453,33 +1522,129 @@ function renderInfo() {
   const saveTags = async (tags) => {
     try { mergeConv((await api(`/conversations/${c.id}`, { method: 'PATCH', body: { tags } })).conversation); renderInfo(); renderList(); } catch (x) { fail(x); }
   };
-  const closeBtn = navBar(tr('Thông tin khách'), () => { S.infoOpen = false; box.hidden = true; });
+  // Màn đầu là danh sách cụm; bấm một cụm mới mở chi tiết (S.infoSub).
+  const sub = S.infoSub || null;
+  const titles = { profile: tr('Thông tin khách'), sort: tr('Phân loại'), trip: tr('Giai đoạn & chuyến đi'), booking: 'Booking', rem: tr('Nhắc việc'), notes: tr('Ghi chú nội bộ') };
+  const closeBtn = navBar(sub ? titles[sub] : tr('Thông tin khách'), () => {
+    if (S.infoSub) { if (history.state?.sub) return history.back(); S.infoSub = null; renderInfo(); return; }
+    if (S.fromContact === c.id && !history.state?.chat) return history.back(); // vào từ danh bạ: quay lại danh bạ
+    S.infoOpen = false; box.hidden = true;
+  });
+  const group = (key, node) => { node.dataset.g = key; node.hidden = key !== (sub || 'root'); return node; };
+  const entry = (key, ico, summary) => h('button', { type: 'button', class: 'srow link', onclick: () => {
+    if (matchMedia('(max-width: 860px)').matches) history.pushState({ ...history.state, nav: 1, sub: 1 }, '', location.pathname);
+    S.infoSub = key; renderInfo(); box.scrollTop = 0; } },
+    h('span', { class: 'sico' }, icon(ico)), h('div', { class: 'grow' }, h('div', { class: 'st' }, titles[key]), h('div', { class: 'ss', 'data-sum': key }, summary)), icon('chevron-right', 'chev'));
+  const noteCount = S.msgs.filter((m) => m.direction === 'note').length;
+  const menu = section(null,
+    entry('profile', 'user', [c.phone, c.email].filter(Boolean).join(' · ') || tr('Chưa có số điện thoại')),
+    entry('sort', 'funnel', [c.assignee_name || tr('Chưa giao'), ...c.tags].join(' · ')),
+    entry('trip', 'globe', [stageName(c.stage || 'new'), (c.fields || {}).destination].filter(Boolean).join(' · ')),
+    entry('booking', 'file-text', '…'),
+    entry('rem', 'alarm-clock', '…'),
+    entry('notes', 'sticky-note', tr(`{n} ghi chú`, { n: noteCount })));
   const tagsField = h('div', { class: 'field' }, h('span', {}, tr('Nhãn')),
     c.tags.length ? h('div', { class: 'tags' }, ...c.tags.map((t) => h('span', { class: 'tag' }, t,
       h('button', { title: tr('Xóa nhãn'), onclick: (ev) => { ev.preventDefault(); saveTags(c.tags.filter((x) => x !== t)); } }, '×')))) : null,
     tagInput);
   const closed = c.status === 'closed';
   const isec = (title, ...kids) => h('div', { class: 'sgroup' }, h('h2', { class: 'stitle' }, title), h('div', { class: 'isec stack' }, ...kids));
+  box.classList.toggle('detail', !!sub);
   box.replaceChildren(
     closeBtn,
-    h('div', { class: 'profile' }, avatar(c), h('div', { class: 'pname' }, c.customer_name),
+    group('root', h('div', { class: 'profile' }, avatar(c), h('div', { class: 'pname' }, c.customer_name),
       h('div', { class: 'ss' }, CH_NAME[c.channel_type] || '', ' · ', c.channel_name),
-      h('span', { class: 'pill ' + (closed ? 'off' : 'agent') }, closed ? tr('Đã đóng') : tr('Đang mở'))),
-    isec(tr('Thông tin khách'),
+      h('span', { class: 'pill ' + (closed ? 'off' : 'agent') }, closed ? tr('Đã đóng') : tr('Đang mở')))),
+    group('root', menu),
+    group('profile', isec(tr('Thông tin khách'),
       h('label', { class: 'field' }, h('span', {}, tr('Tên khách')), name),
       h('label', { class: 'field' }, h('span', {}, tr('Số điện thoại')), phone),
+      ...(c.phone_self ? [h('p', { class: 'note' }, tr('Số này do khách tự nhập trên website, chưa xác minh.')),
+        h('button', { type: 'button', class: 'btn ghost full', onclick: async () => {
+          try { mergeConv((await api(`/customers/${c.customer_id}`, { method: 'PATCH', body: { name: c.customer_name, phone: c.phone, note: c.note, phone_verified: true } })).conversation); renderInfo(); } catch (x) { fail(x); }
+        } }, icon('check'), tr('Xác nhận số đúng'))] : []),
+      h('label', { class: 'field' }, h('span', {}, 'Email'), email),
       h('label', { class: 'field' }, h('span', {}, tr('Ghi chú về khách')), note),
       h('button', { class: 'btn full', onclick: async () => {
-        try { mergeConv((await api(`/customers/${c.customer_id}`, { method: 'PATCH', body: { name: name.value, phone: phone.value, note: note.value } })).conversation); renderList(); renderHead(); renderInfo(); toast(tr('Đã lưu')); } catch (x) { fail(x); }
-      } }, tr('Lưu thông tin'))),
-    isec(tr('Phân loại'),
+        if (!email.value.includes('•') && !email.reportValidity()) return;
+        try { mergeConv((await api(`/customers/${c.customer_id}`, { method: 'PATCH', body: { name: name.value, phone: phone.value, email: email.value, note: note.value } })).conversation); renderList(); renderHead(); renderInfo(); toast(tr('Đã lưu')); } catch (x) { fail(x); }
+      } }, icon('check'), tr('Lưu thông tin')))),
+    group('sort', isec(tr('Phân loại'),
       h('label', { class: 'field' }, h('span', {}, tr('Người phụ trách')), assignee),
-      tagsField),
-    notesSection(c),
-    h('button', { class: 'btn ghost full', onclick: async () => {
+      tagsField)),
+    group('notes', notesSection(c)),
+    group('root', h('div', { class: 'stack info-actions' },
+      S.fromContact === c.id ? h('button', { type: 'button', class: 'btn full', onclick: viewChat }, icon('message-circle'), tr('Xem hội thoại')) : null,
+      h('button', { class: 'btn ghost full', onclick: async () => {
       try { mergeConv((await api(`/conversations/${c.id}`, { method: 'PATCH', body: { status: closed ? 'open' : 'closed' } })).conversation); renderList(); renderHead(); renderInfo(); } catch (x) { fail(x); }
-    } }, closed ? tr('Mở lại hội thoại') : tr('Đóng hội thoại')));
+    } }, icon(closed ? 'rotate-ccw' : 'check'), closed ? tr('Mở lại hội thoại') : tr('Đóng hội thoại')))));
   if (typeof infoExtras === 'function') infoExtras(box, c);
+}
+
+/* ---------- Danh bạ ---------- */
+
+/** Bấm một khách trong danh bạ: mở hội thoại kèm bảng thông tin khách. */
+function openContact(k) {
+  S.view = 'chats'; S.active = null; S.filter = 'all'; S.q = ''; S.infoOpen = true;
+  S.peek = k.snoozed ? k.id : null; // khách đang hoãn vẫn phải mở được
+  S.fromContact = k.id;
+  render();
+  history.replaceState(history.state, '', `/chat/${k.id}`);
+  loadConvs().catch(() => {}).then(() => openConv(k.id)); // tải lại danh sách theo bộ lọc vừa đặt lại
+}
+
+/** Từ thông tin khách (mở qua danh bạ) sang đoạn chat: thêm một bước lịch sử để nút Quay lại về đúng trang thông tin. */
+function viewChat() {
+  history.pushState({ nav: 1, chat: 1 }, '', location.pathname);
+  S.infoOpen = false;
+  document.getElementById('info').hidden = true;
+}
+
+async function renderContacts() {
+  const body = h('div', { class: 'contacts' });
+  let timer = null, seq = 0;
+  const load = async (q) => {
+    const mine = ++seq;
+    let list;
+    try { list = (await api('/contacts?q=' + encodeURIComponent(q))).contacts; } catch (e) { return fail(e); }
+    if (mine !== seq) return;
+    list.sort((a, b) => a.customer_name.localeCompare(b.customer_name, 'vi'));
+    const groups = new Map(); // theo chữ cái đầu, bỏ dấu
+    for (const k of list) {
+      const letter = norm(k.customer_name).trim().charAt(0).toUpperCase();
+      const key = /[A-Z]/.test(letter) ? letter : '#';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(k);
+    }
+    if (!list.length) return body.replaceChildren(h('p', { class: 'note' }, q ? tr('Không tìm thấy kết quả') : tr('Chưa có khách nào')));
+    body.replaceChildren(h('div', { class: 'muted small' }, tr(`{n} khách`, { n: list.length })),
+      ...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([letter, items]) => section(letter, ...items.map((k) =>
+        h('button', { type: 'button', class: 'srow link', onclick: () => openContact(k) }, avatar(k, true),
+          h('div', { class: 'grow' }, h('div', { class: 'st' }, k.customer_name),
+            h('div', { class: 'ss' }, [k.phone || k.email || tr('Chưa có số điện thoại'), stageName(k.stage || 'new'), k.channel_name].join(' · '))),
+          icon('chevron-right', 'chev'))))));
+  };
+  const input = h('input', { autocomplete: 'off', id: 'contact-search', name: 'contact_search', type: 'search', placeholder: tr('Tìm tên, số điện thoại…'),
+    oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => load(e.target.value.trim()), 250); } });
+  pageShell(tr('Danh bạ'), body);
+
+  // Thanh trên: tiêu đề + nút tìm; bấm thì cả thanh thành ô tìm, mũi tên để đóng và xóa từ khóa.
+  const bar = document.querySelector('#main .navbar');
+  const title = [...bar.childNodes];
+  const findBtn = h('button', { type: 'button', class: 'icon-btn', title: tr('Tìm khách'), 'aria-label': tr('Tìm khách'), html: svg('search'), onclick: () => openSearch() });
+  const closeSearch = () => {
+    clearTimeout(timer); input.value = '';
+    bar.classList.remove('searching'); bar.replaceChildren(...title, findBtn); load('');
+  };
+  const openSearch = () => {
+    bar.classList.add('searching');
+    bar.replaceChildren(h('button', { type: 'button', class: 'navback', title: tr('Đóng tìm kiếm'), 'aria-label': tr('Đóng tìm kiếm'), onclick: closeSearch }, icon('chevron-left')),
+      h('div', { class: 'search' }, icon('search'), input));
+    input.focus();
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSearch(); });
+  bar.classList.add('has-act'); bar.append(findBtn);
+  await load('');
 }
 
 /* ---------- Tổng quan ---------- */
@@ -1490,7 +1655,9 @@ function fmtDuration(ms) {
   if (m < 1) return tr('dưới 1 phút');
   if (m < 60) return tr(`{m} phút`, { m });
   const hh = Math.floor(m / 60), mm = m % 60;
-  return hh >= 24 ? tr(`{n} ngày`, { n: Math.round(hh / 24) }) : mm ? tr(`{hh} giờ {mm} phút`, { hh, mm }) : tr(`{hh} giờ`, { hh });
+  const days = Math.floor(hh / 24), rest = hh % 24;
+  if (days) return rest ? tr(`{n} ngày {hh} giờ`, { n: days, hh: rest }) : tr(`{n} ngày`, { n: days });
+  return mm ? tr(`{hh} giờ {mm} phút`, { hh, mm }) : tr(`{hh} giờ`, { hh });
 }
 
 function niceMax(v) {
@@ -1546,31 +1713,33 @@ async function renderDash() {
     h('div', { class: 'tiles' },
       tile(tr('Đang mở'), st.open, tr('hội thoại')),
       tile(tr('Cần trả lời'), st.waiting, tr('khách đang chờ'), st.waiting ? 'tone-warn' : ''),
-      tile(tr('Chưa giao'), st.unassigned, tr('chưa có người phụ trách'), st.unassigned ? 'tone-info' : ''),
+      tile(tr('Chưa giao'), st.unassigned, tr('cần người nhận'), st.unassigned ? 'tone-info' : ''),
       tile(tr('Hôm nay'), st.inToday, tr(`khách gửi · {outToday} đã trả lời`, { outToday: st.outToday })),
       tile(tr('Khách mới hôm nay'), st.newToday),
-      tile(tr('Phản hồi đầu tiên'), fmtDuration(st.medianFirstReplyMs), st.repliedCount ? tr(`trung vị · {repliedCount} hội thoại / 7 ngày`, { repliedCount: st.repliedCount }) : tr('chưa đủ dữ liệu'))),
+      tile(tr('Phản hồi đầu tiên'), fmtDuration(st.medianFirstReplyMs), st.repliedCount ? tr(`trung vị · {repliedCount} hội thoại / 7 ngày`, { repliedCount: st.repliedCount }) : tr('chưa đủ dữ liệu')),
+      tile(tr('Khách chờ mỗi lượt'), fmtDuration(st.medianReplyMs), st.turnCount ? tr(`trung vị · {turnCount} lượt / 7 ngày`, { turnCount: st.turnCount }) : tr('chưa đủ dữ liệu'))),
     h('div', { class: 'card' }, h('div', { class: 'row sb' }, h('h2', { style: 'margin:0' }, tr('Tin nhắn khách gửi, 7 ngày qua')), toggle), cols, table),
     h('div', { class: 'card' }, h('h2', {}, tr('Theo kênh (tin khách gửi, 7 ngày)')), channels),
     section(mine ? tr('Công việc của bạn') : tr('Theo nhân viên'), agents),
     typeof reportCard === 'function' ? reportCard() : null);
 }
 
-setInterval(() => { if (S.me && S.view === 'chats' && document.visibilityState === 'visible') renderList(); }, 30000);
+setInterval(() => { if (S.me && S.view === 'chats' && document.visibilityState === 'visible') { renderList(); renderWindow(); } }, 30000);
 
 /* ---------- Nhân viên ---------- */
 
 function navBar(title, onBack) {
-  return h('div', { class: 'navbar' },
-    h('button', { class: 'navback', title: tr('Quay lại'), 'aria-label': tr('Quay lại'), onclick: onBack }, icon('chevron-left')),
-    h('div', { class: 'navtitle' }, title));
+  return h('div', { class: 'navbar' + (onBack ? '' : ' root') },
+    onBack ? h('button', { class: 'navback', title: tr('Quay lại'), 'aria-label': tr('Quay lại'), onclick: onBack }, icon('chevron-left')) : null,
+    h('h1', { class: 'navtitle' }, title));
 }
 
 function pageShell(title, ...cards) {
   const main = document.getElementById('main');
   const sub = S.view === 'settings' && S.sub;
-  main.replaceChildren(h('div', { class: 'page' }, sub ? navBar(title, () => navBack(() => { S.sub = null; renderSettings(); })) : null,
-    h('div', { class: 'page-inner' }, sub ? null : h('h1', { class: 'ptitle' }, title), ...cards)));
+  // Mọi trang đều có thanh trên cùng cố định; chỉ trang con mới có nút quay lại.
+  main.replaceChildren(h('div', { class: 'page' }, navBar(title, sub ? () => navBack(() => { S.sub = null; renderSettings(); }) : null),
+    h('div', { class: 'page-inner' }, ...cards)));
 }
 
 async function renderTeam() {

@@ -67,6 +67,45 @@
     if (!r.ok) throw new Error();
   };
 
+  // Sau tin đầu tiên: mời khách để lại thông tin liên hệ (không bắt buộc, chỉ hỏi một lần).
+  const ASKED = 'omnichat_contact_' + key;
+  const askContact = () => {
+    try { if (localStorage.getItem(ASKED)) return; } catch { /* bỏ qua */ }
+    if (msgs.querySelector('form.contact')) return;
+    const done = () => { try { localStorage.setItem(ASKED, '1'); } catch { /* bỏ qua */ } };
+    const field = (id, type, label, auto) => {
+      const i = document.createElement('input');
+      i.id = id; i.name = id; i.autocomplete = auto;
+      Object.assign(i, { type, placeholder: label, maxLength: 120 });
+      i.setAttribute('aria-label', label);
+      return i;
+    };
+    const card = document.createElement('form'), title = document.createElement('p'), row = document.createElement('div');
+    const name = field('c-name', 'text', tr('Tên của bạn'), 'name');
+    const email = field('c-email', 'email', 'Email', 'email');
+    const phone = field('c-phone', 'tel', tr('Số điện thoại'), 'tel');
+    const ok = document.createElement('button'), skip = document.createElement('button'), err = document.createElement('small');
+    card.className = 'contact';
+    title.textContent = tr('Để lại thông tin để chúng tôi liên hệ lại (không bắt buộc)');
+    ok.type = 'submit'; ok.textContent = tr('Gửi thông tin');
+    skip.type = 'button'; skip.className = 'skip'; skip.textContent = tr('Bỏ qua');
+    skip.addEventListener('click', () => { done(); card.remove(); });
+    row.append(skip, ok);
+    card.append(title, name, email, phone, err, row);
+    card.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!name.value.trim() && !email.value.trim() && !phone.value.trim()) return card.remove();
+      const r = await fetch(`/public/${key}/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitor, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim() }) }).catch(() => null);
+      if (!r || !r.ok) { err.textContent = tr('Kiểm tra lại email hoặc số điện thoại.'); return; }
+      done();
+      title.textContent = tr('Cảm ơn bạn, chúng tôi đã nhận thông tin.');
+      card.replaceChildren(title);
+    });
+    msgs.append(card);
+    msgs.scrollTop = msgs.scrollHeight;
+  };
+
   document.getElementById('attach').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files[0];
@@ -80,6 +119,7 @@
       if (!up.ok) throw new Error(data.error ? tr(data.error, data.params) : tr('Không tải được ảnh'));
       add('me', '', [data.file]);
       await send('', [data.file]);
+      askContact();
     } catch (e) { add('agent', e.message || tr('Không gửi được ảnh, vui lòng thử lại.')); }
   });
 
@@ -93,6 +133,6 @@
     if (!text) return;
     ta.value = ''; ta.style.height = 'auto';
     add('me', text);
-    try { await send(text, []); } catch { add('agent', tr('Không gửi được tin nhắn, vui lòng thử lại.')); }
+    try { await send(text, []); askContact(); } catch { add('agent', tr('Không gửi được tin nhắn, vui lòng thử lại.')); }
   });
 })();
