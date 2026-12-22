@@ -1,3 +1,4 @@
+import { telegramApi } from './channels.js';
 /* Tính năng nghiệp vụ: tự chia hội thoại, tin tự động, quy tắc, macro, nhắc việc, booking, nhật ký,
    báo cáo, SLA, webhook, sao lưu, xác thực 2 lớp. Cài vào app bằng installFeatures(deps). */
 import fs from 'node:fs';
@@ -97,6 +98,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const time = (v, d) => (/^\d{1,2}:\d{2}$/.test(String(v)) ? String(v) : d);
     const mins = (v, d) => Math.max(0, Math.min(1440, Number(v) >= 0 ? Math.round(Number(v)) : d));
     if (b.auto_assign) core.setSetting('auto_assign', { on: !!b.auto_assign.on });
+    if (b.survey) core.setSetting('survey', { on: !!b.survey.on });
     if (b.greeting) core.setSetting('greeting', { on: !!b.greeting.on, text: str(b.greeting.text, 500) || cur.greeting.text });
     if (b.after_hours) core.setSetting('after_hours', { on: !!b.after_hours.on, text: str(b.after_hours.text, 500) || cur.after_hours.text, start: time(b.after_hours.start, cur.after_hours.start), end: time(b.after_hours.end, cur.after_hours.end) });
     if (b.sla_minutes !== undefined) core.setSetting('sla_minutes', Math.max(1, Math.min(1440, Number(b.sla_minutes) || 15)));
@@ -108,7 +110,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       core.setSetting('webhook_url', u);
     }
     if (Array.isArray(b.hide_phone_roles)) core.setSetting('hide_phone_roles', b.hide_phone_roles.filter((r) => ['manager', 'agent'].includes(r)));
-    const now2 = core.getSettings(), L = { auto_assign: 'Tự chia hội thoại', greeting: 'Tin chào', after_hours: 'Tin ngoài giờ', sla_minutes: 'Cảnh báo chờ quá (phút)', edit_minutes: 'Cho sửa tin (phút)', recall_minutes: 'Cho thu hồi tin (phút)', webhook_url: 'Webhook', hide_phone_roles: 'Ẩn số điện thoại với' };
+    const now2 = core.getSettings(), L = { survey: 'Khảo sát hài lòng', auto_assign: 'Tự chia hội thoại', greeting: 'Tin chào', after_hours: 'Tin ngoài giờ', sla_minutes: 'Cảnh báo chờ quá (phút)', edit_minutes: 'Cho sửa tin (phút)', recall_minutes: 'Cho thu hồi tin (phút)', webhook_url: 'Webhook', hide_phone_roles: 'Ẩn số điện thoại với' };
     const hideUrl = (u) => { try { return u ? new URL(u).origin + '/…' : '(trống)'; } catch { return '(đã đặt)'; } }; // địa chỉ webhook có thể chứa khóa bí mật: nhật ký chỉ ghi tên miền
     const show = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? `${v.on ? 'Bật' : 'Tắt'}${v.start ? ` (${v.start}–${v.end})` : ''}${v.text ? ' · ' + v.text : ''}` : Array.isArray(v) ? v.join(', ') || '(không)' : v === '' ? '(trống)' : v);
     core.audit(req.user.id, 'settings', Object.keys(b).map((k) => L[k] || k).join(', '), Object.keys(L).filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(now2[k])).map((k) => ({ label: L[k], from: k === 'webhook_url' ? hideUrl(cur[k]) : show(cur[k]), to: k === 'webhook_url' ? hideUrl(now2[k]) : show(now2[k]) })));
@@ -135,7 +137,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     if (msg.direction !== 'out' || msg.recalled_at) { res.status(400).json({ error: 'Chỉ sửa/thu hồi được tin nhân viên đã gửi' }); return null; }
     const mine = msg.user_id === req.user.id, mgr = ['admin', 'manager'].includes(req.user.role);
     if (!mine && !(kind === 'recall' && mgr)) { res.status(403).json({ error: 'Bạn chỉ sửa được tin của mình' }); return null; }
-    if (conv.channel_type !== 'web') { res.status(400).json({ error: 'Kênh này chưa hỗ trợ sửa/thu hồi tin đã gửi cho khách' }); return null; }
+    if (conv.channel_type !== 'web' && !(conv.channel_type === 'telegram' && msg.ext_ids)) { res.status(400).json({ error: 'Kênh này chưa hỗ trợ sửa/thu hồi tin đã gửi cho khách' }); return null; }
     const lim = core.getSettings()[kind === 'edit' ? 'edit_minutes' : 'recall_minutes'];
     if (!lim || Date.now() - msg.created_at > lim * 60000) { res.status(400).json({ error: 'Đã quá {minutes} phút cho phép', params: { minutes: lim || 0 } }); return null; }
     if (msg.seen_at) { res.status(400).json({ error: 'Khách đã nhận tin này, không thể thay đổi' }); return null; }
@@ -145,27 +147,39 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
     const ch = core.getChannel(conv.channel_id), cu = db.prepare('SELECT external_id FROM customers WHERE id = ?').get(conv.customer_id);
     webHub.emit(`${ch.key}:${cu.external_id}`, payload);
   };
-  app.post('/api/messages/:id/edit', auth, (req, res) => {
+  // Telegram: đổi trên kênh trước, kênh từ chối thì giữ nguyên tin trong app.
+  async function onTelegram(res, f, method, extra = {}) {
+    if (f.conv.channel_type !== 'telegram') return true;
+    const token = core.getChannel(f.conv.channel_id).config.bot_token;
+    const chat_id = db.prepare('SELECT external_id FROM customers WHERE id = ?').get(f.conv.customer_id).external_id;
+    try {
+      for (const message_id of JSON.parse(f.msg.ext_ids)) await telegramApi(token, method, { chat_id, message_id, ...extra });
+      return true;
+    } catch (e) { res.status(502).json({ error: 'Telegram từ chối yêu cầu này' }); return false; }
+  }
+  app.post('/api/messages/:id/edit', auth, wrap(async (req, res) => {
     const f = loadOwnOut(req, res, 'edit'); if (!f) return;
     const text = str(req.body.text, 2000);
     if (!text) return res.status(400).json({ error: 'Tin nhắn trống' });
     if (f.msg.attachments?.length) return res.status(400).json({ error: 'Tin có ảnh/tệp không sửa được, hãy thu hồi' });
+    if (!await onTelegram(res, f, 'editMessageText', { text })) return;
     db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(text, Date.now(), f.msg.id);
     const message = core.getMessage(f.msg.id);
     toWidget(f.conv, { type: 'edit', id: f.msg.id, text });
     broadcast(f.conv, { type: 'message_update', conversation: f.conv, message });
     core.audit(req.user.id, 'message.edit', `#${f.msg.id} · ${f.conv.customer_name}`, [{ label: 'Nội dung tin', from: f.msg.text, to: text }], f.conv.id);
     res.json({ message });
-  });
-  app.post('/api/messages/:id/recall', auth, (req, res) => {
+  }));
+  app.post('/api/messages/:id/recall', auth, wrap(async (req, res) => {
     const f = loadOwnOut(req, res, 'recall'); if (!f) return;
+    if (!await onTelegram(res, f, 'deleteMessage')) return;
     db.prepare('UPDATE messages SET recalled_at = ? WHERE id = ?').run(Date.now(), f.msg.id);
     const message = core.getMessage(f.msg.id);
     toWidget(f.conv, { type: 'recall', id: f.msg.id });
     broadcast(f.conv, { type: 'message_update', conversation: f.conv, message });
     core.audit(req.user.id, 'message.recall', `#${f.msg.id} · ${f.conv.customer_name}`, [{ label: 'Tin nhắn', from: f.msg.text, to: '(đã thu hồi)' }], f.conv.id);
     res.json({ message });
-  });
+  }));
 
   /* ----- Trạng thái nhân viên ----- */
   app.patch('/api/me/status', auth, (req, res) => {
@@ -213,8 +227,21 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
       db.prepare('UPDATE conversations SET assignee_id = ? WHERE id = ?').run(userId, conv.id);
     } else if (action === 'close') {
       db.prepare("UPDATE conversations SET status = 'closed' WHERE id = ?").run(conv.id);
+      if (conv.status !== 'closed') core.bus.emit('closed', conv.id);
     }
   }
+
+  /* ----- Đóng hội thoại website: mời khách chấm điểm (chỉ khi nhân viên đã trả lời từ lần chấm trước) ----- */
+  core.bus.on('closed', (id) => {
+    const conv = core.getConversation(id);
+    if (!core.getSettings().survey.on || !conv || conv.channel_type !== 'web') return;
+    const replied = db.prepare(`SELECT 1 FROM messages WHERE conversation_id = ? AND direction = 'out' AND user_id IS NOT NULL
+      AND created_at > COALESCE((SELECT MAX(at) FROM ratings WHERE conversation_id = ?), 0)`).get(id, id);
+    if (!replied) return;
+    db.prepare('UPDATE conversations SET survey_pending = 1 WHERE id = ?').run(id);
+    const ch = core.getChannel(conv.channel_id), cu = db.prepare('SELECT external_id FROM customers WHERE id = ?').get(conv.customer_id);
+    webHub.emit(`${ch.key}:${cu.external_id}`, { type: 'survey' });
+  });
 
   /* ----- Khi có tin khách: quy tắc từ khóa, tự chia, tin tự động, webhook ----- */
   core.bus.on('inbound', async ({ conversationId, message }) => {

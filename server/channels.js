@@ -68,7 +68,7 @@ export async function sendOut(channel, customer, text, attachments = [], baseUrl
       const recipient = { id: customer.external_id };
       const bodies = [];
       if (text) bodies.push({ text });
-      for (const f of files) bodies.push({ attachment: { type: f.image ? 'image' : 'file', payload: { url: f.abs, is_reusable: false } } });
+      for (const f of files) bodies.push({ attachment: { type: f.image ? 'image' : f.audio ? 'audio' : 'file', payload: { url: f.abs, is_reusable: false } } });
       for (const message of bodies) {
         const r = await postJson(url, { recipient, ...facebookEnvelope(lastInAt, human), message });
         if (!r.ok) return { ok: false, error: r.data?.error?.message || `Facebook trả về ${r.status}` };
@@ -97,9 +97,10 @@ export async function sendOut(channel, customer, text, attachments = [], baseUrl
       const token = channel.config.bot_token;
       if (!token) return { ok: false, error: 'Chưa có token của bot Telegram' };
       const chat_id = customer.external_id;
-      if (text) await telegramApi(token, 'sendMessage', { chat_id, text });
-      for (const f of files) await telegramApi(token, f.image ? 'sendPhoto' : 'sendDocument', { chat_id, [f.image ? 'photo' : 'document']: f.abs });
-      return { ok: true };
+      const ids = [];
+      if (text) ids.push((await telegramApi(token, 'sendMessage', { chat_id, text }))?.message_id);
+      for (const f of files) ids.push((await telegramApi(token, f.image ? 'sendPhoto' : 'sendDocument', { chat_id, [f.image ? 'photo' : 'document']: f.abs }))?.message_id);
+      return { ok: true, ids: ids.filter(Boolean) };
     }
     return { ok: false, error: 'Loại kênh không hỗ trợ' };
   } catch (e) {

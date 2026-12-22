@@ -31,3 +31,11 @@ form.contact small:empty { display: none; }
 form.contact div { display: flex; justify-content: flex-end; gap: 8px; }
 form.contact button { width: auto; height: 36px; padding: 0 14px; border-radius: var(--r-s); font: inherit; font-weight: 600; }
 form.contact button.skip { background: transparent; color: #44566e; }
+
+/* tin thoại và khảo sát */
+.b audio { display: block; width: 220px; max-width: 100%; }
+button.ghost.recording { color: #c0262d; }
+.rating { align-self: stretch; flex: none; display: grid; gap: 8px; padding: 12px; background: #fff; border: 1px solid #e4e8ee; border-radius: var(--r-m); text-align: center; }
+.rating p { margin: 0; font-size: var(--fs-m); color: #44566e; }
+.rating div { display: flex; justify-content: center; gap: 8px; }
+.rating button { width: 40px; height: 40px; border-radius: var(--r-s); font: inherit; font-weight: 600; background: #e5efff; color: #0068ff; }

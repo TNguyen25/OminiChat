@@ -1200,3 +1200,9 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 
 /* Các nút hành động cuối bảng thông tin đi thành một cụm */
 .info-actions { gap: 8px; }
+
+/* tin thoại và hàng đợi gửi */
+.att-audio { display: block; width: min(260px, 100%); }
+.icon-btn.recording { color: var(--danger); }
+.out-wait { max-width: 100%; }
+#outbar .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -141,6 +141,16 @@ addColumn('conversations', 'snooze_until', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'reactions', "TEXT NOT NULL DEFAULT '{}'");
 addColumn('messages', 'seen_at', 'INTEGER');
 addColumn('messages', 'recalled_at', 'INTEGER');
+addColumn('messages', 'client_id', 'TEXT'); // mã do trình duyệt sinh: gửi lại khi mất mạng không tạo tin trùng
+addColumn('messages', 'ext_ids', 'TEXT'); // mã tin ở kênh ngoài (Telegram) để sửa / thu hồi
+addColumn('conversations', 'survey_pending', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`CREATE TABLE IF NOT EXISTS ratings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  score INTEGER NOT NULL,
+  at INTEGER NOT NULL
+)`);
 addColumn('conversations', 'pinned_msg', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('conversations', 'pins', "TEXT NOT NULL DEFAULT '[]'");
 addColumn('users', 'status', "TEXT NOT NULL DEFAULT 'ready'");

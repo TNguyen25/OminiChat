@@ -25,7 +25,11 @@
     d.className = 'b ' + from;
     if (id) d.dataset.id = id;
     for (const a of attachments) {
-      if (a.image) {
+      if (a.audio) {
+        const au = document.createElement('audio');
+        au.controls = true; au.preload = 'metadata'; au.src = a.url;
+        d.append(au);
+      } else if (a.image) {
         const img = document.createElement('img');
         img.src = a.url; img.alt = a.name; img.loading = 'lazy'; img.width = 220; img.height = 165;
         img.addEventListener('click', () => window.open(a.url, '_blank', 'noopener'));
@@ -48,13 +52,14 @@
   for (const el of document.querySelectorAll('[aria-label]')) el.setAttribute('aria-label', tr(el.getAttribute('aria-label')));
 
   fetch(`/public/${key}/info`).then((r) => r.json()).then((d) => { if (d.name) document.getElementById('title').textContent = d.name; }).catch(() => {});
-  fetch(`/public/${key}/messages?visitor=${visitor}`).then((r) => r.json()).then((d) => (d.messages || []).forEach((m) => add(m.from, m.text, m.attachments, m.id))).catch(() => {});
+  fetch(`/public/${key}/messages?visitor=${visitor}`).then((r) => r.json()).then((d) => { (d.messages || []).forEach((m) => add(m.from, m.text, m.attachments, m.id)); if (d.survey) askRating(); }).catch(() => {});
 
   const es = new EventSource(`/public/${key}/stream?visitor=${visitor}`);
   es.onmessage = (e) => {
     try {
       const m = JSON.parse(e.data);
       const el = m.id ? msgs.querySelector('[data-id="' + m.id + '"]') : null;
+      if (m.type === 'survey') { askRating(); return; }
       if (m.type === 'recall') { if (el) el.remove(); return; }
       if (m.type === 'edit') { const s = el && el.querySelector('span'); if (s) s.textContent = m.text; return; }
       add('agent', m.text, m.attachments, m.id);
@@ -66,6 +71,30 @@
       body: JSON.stringify({ visitor, text, attachments: attachments.map((a) => a.id) }) });
     if (!r.ok) throw new Error();
   };
+
+  // Hội thoại vừa đóng: mời khách chấm điểm 1–5.
+  function askRating() {
+    if (msgs.querySelector('.rating:not(.done)')) return;
+    const card = document.createElement('div'), title = document.createElement('p'), row = document.createElement('div');
+    card.className = 'rating';
+    title.textContent = tr('Bạn hài lòng với hỗ trợ vừa rồi ở mức nào? (1 là thấp, 5 là cao)');
+    for (let n = 1; n <= 5; n++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = n;
+      b.addEventListener('click', async () => {
+        const r = await fetch(`/public/${key}/rate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor, score: n }) }).catch(() => null);
+        if (r && r.status === 404) return card.remove(); // khảo sát đã bị hủy
+        if (!r || !r.ok) return;
+        card.classList.add('done');
+        title.textContent = tr('Cảm ơn bạn đã đánh giá.');
+        card.replaceChildren(title);
+      });
+      row.append(b);
+    }
+    card.append(title, row);
+    msgs.append(card);
+    msgs.scrollTop = msgs.scrollHeight;
+  }
 
   // Sau tin đầu tiên: mời khách để lại thông tin liên hệ (không bắt buộc, chỉ hỏi một lần).
   const ASKED = 'omnichat_contact_' + key;
@@ -106,21 +135,45 @@
     msgs.scrollTop = msgs.scrollHeight;
   };
 
-  document.getElementById('attach').addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const f = fileInput.files[0];
-    fileInput.value = '';
-    if (!f) return;
-    if (f.size > 5 * 1024 * 1024) return add('agent', tr('Ảnh quá lớn (tối đa 5 MB).'));
+  // Gửi một tệp (ảnh chọn từ máy hoặc tin thoại vừa ghi).
+  const sendFile = async (f) => {
+    if (f.size > 5 * 1024 * 1024) return add('agent', tr('Tệp quá lớn (tối đa 5 MB).'));
     try {
       const up = await fetch(`/public/${key}/upload?visitor=${visitor}`, { method: 'POST',
         headers: { 'X-Filename': encodeURIComponent(f.name), 'Content-Type': 'application/octet-stream' }, body: f });
       const data = await up.json().catch(() => ({}));
-      if (!up.ok) throw new Error(data.error ? tr(data.error, data.params) : tr('Không tải được ảnh'));
+      if (!up.ok) throw new Error(data.error ? tr(data.error, data.params) : tr('Không tải được tệp'));
       add('me', '', [data.file]);
       await send('', [data.file]);
       askContact();
-    } catch (e) { add('agent', e.message || tr('Không gửi được ảnh, vui lòng thử lại.')); }
+    } catch (e) { add('agent', e.message || tr('Không gửi được tệp, vui lòng thử lại.')); }
+  };
+  const mic = document.getElementById('mic');
+  let rec = null, asking = false;
+  mic.addEventListener('click', async () => {
+    if (rec) return rec.stop();
+    if (asking) return;
+    asking = true;
+    const type = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+    let stream;
+    try { if (!type) throw new Error(); stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return add('agent', tr('Không ghi âm được. Hãy cho phép dùng micro.')); } finally { asking = false; }
+    const chunks = [];
+    rec = new MediaRecorder(stream, { mimeType: type });
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    const limit = setTimeout(() => rec && rec.stop(), 180e3);
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      clearTimeout(limit); rec = null; mic.classList.remove('recording');
+      sendFile(new File(chunks, 'voice.' + (type === 'audio/mp4' ? 'm4a' : type.split('/')[1]), { type }));
+    };
+    rec.start(); mic.classList.add('recording');
+  });
+
+  document.getElementById('attach').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files[0];
+    fileInput.value = '';
+    if (f) sendFile(f);
   });
 
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });

@@ -24,6 +24,7 @@ function automationCard() {
   const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, tr('Đang tải…')));
   api('/settings').then(({ settings: s }) => {
     const auto = sw('auto_assign', s.auto_assign.on);
+    const survey = sw('survey_on', s.survey.on);
     const gOn = sw('greeting_on', s.greeting.on), gText = h('textarea', { autocomplete: 'off', name: 'greeting_text', rows: 3, value: s.greeting.text, maxLength: 500 });
     const aOn = sw('after_on', s.after_hours.on), aText = h('textarea', { autocomplete: 'off', name: 'after_text', rows: 3, value: s.after_hours.text, maxLength: 500 });
     const aStart = hhmm('after_start', s.after_hours.start), aEnd = hhmm('after_end', s.after_hours.end);
@@ -36,6 +37,7 @@ function automationCard() {
       try {
         await api('/settings', { method: 'PUT', body: {
           auto_assign: { on: auto.querySelector('input').checked },
+          survey: { on: survey.querySelector('input').checked },
           greeting: { on: gOn.querySelector('input').checked, text: gText.value },
           after_hours: { on: aOn.querySelector('input').checked, text: aText.value, start: aStart.value, end: aEnd.value },
           sla_minutes: sla.value, edit_minutes: edit.value, recall_minutes: recall.value,
@@ -46,6 +48,7 @@ function automationCard() {
     };
     box.replaceChildren(
       section(tr('Chia hội thoại'), srow('users', tr('Tự chia cho nhân viên'), tr('Chia vòng tròn cho nhân viên đang online, trạng thái "Sẵn sàng" và chưa đủ số hội thoại tối đa'), auto)),
+      section(tr('Khảo sát hài lòng'), srow('smile', tr('Mời khách chấm điểm khi đóng hội thoại'), tr('Chỉ áp dụng cho khung chat website. Khách chấm từ 1 đến 5.'), survey)),
       section(tr('Tin tự động'),
         h('div', { class: 'fold-body stack pad' },
           h('div', { class: 'row sb' }, h('b', {}, tr('Tin chào khi khách nhắn lần đầu')), gOn),

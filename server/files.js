@@ -11,6 +11,9 @@ const TYPES = {
   jpg: { mime: 'image/jpeg', image: true, magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   gif: { mime: 'image/gif', image: true, magic: (b) => b.subarray(0, 4).toString('latin1') === 'GIF8' },
   webp: { mime: 'image/webp', image: true, magic: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+  webm: { mime: 'audio/webm', audio: true, magic: (b) => b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) },
+  ogg: { mime: 'audio/ogg', audio: true, magic: (b) => b.subarray(0, 4).toString('latin1') === 'OggS' },
+  m4a: { mime: 'audio/mp4', audio: true, magic: (b) => b.subarray(4, 8).toString('latin1') === 'ftyp' },
   pdf: { mime: 'application/pdf', magic: (b) => b.subarray(0, 4).toString('latin1') === '%PDF' },
   txt: { mime: 'text/plain; charset=utf-8', magic: () => true },
   csv: { mime: 'text/csv; charset=utf-8', magic: () => true },
@@ -35,17 +38,17 @@ function extOf(name) {
 export function describe(row) {
   return {
     id: row.id, name: row.name, size: row.size,
-    image: row.mime.startsWith('image/'), url: `/files/${row.id}`,
+    image: row.mime.startsWith('image/'), audio: row.mime.startsWith('audio/'), url: `/files/${row.id}`,
   };
 }
 
 /** Lưu tệp; trả về mô tả hoặc ném lỗi có thông điệp tiếng Việt. */
-export function saveFile(buffer, rawName, owner, { imageOnly = false, maxBytes = MAX_BYTES } = {}) {
+export function saveFile(buffer, rawName, owner, { imageOnly = false, allowAudio = false, maxBytes = MAX_BYTES } = {}) {
   if (!buffer?.length) throw new Error('Tệp trống');
   if (buffer.length > maxBytes) throw new Error(`Tệp quá lớn (tối đa ${Math.round(maxBytes / 1048576)} MB)`);
   const name = cleanName(rawName);
   const type = TYPES[extOf(name)];
-  if (!type || (imageOnly && !type.image)) throw new Error(imageOnly ? 'Chỉ gửi được hình ảnh (PNG, JPG, GIF, WebP)' : 'Định dạng tệp không được hỗ trợ');
+  if (!type || (imageOnly && !type.image && !(allowAudio && type.audio))) throw new Error(imageOnly ? 'Chỉ gửi được hình ảnh (PNG, JPG, GIF, WebP)' : 'Định dạng tệp không được hỗ trợ');
   if (!type.magic(buffer)) throw new Error('Nội dung tệp không khớp với định dạng');
   const id = crypto.randomBytes(18).toString('base64url');
   fs.writeFileSync(path.join(UPLOAD_DIR, id), buffer, { mode: 0o600 });

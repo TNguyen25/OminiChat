@@ -160,7 +160,7 @@ async function api(path, opts = {}) {
   let data = {};
   try { data = await res.json(); } catch { /* không có nội dung */ }
   if (res.status === 401 && path !== '/login') { showLogin(); throw new Error(tr('Phiên đăng nhập đã hết hạn')); }
-  if (!res.ok) { const err = new Error(data.error ? tr(data.error, data.params) : tr(`Lỗi {status}`, { status: res.status })); err.data = data; throw err; }
+  if (!res.ok) { const err = new Error(data.error ? tr(data.error, data.params) : tr(`Lỗi {status}`, { status: res.status })); err.data = data; err.status = res.status; throw err; }
   return data;
 }
 
@@ -218,6 +218,7 @@ const unreadTotal = () => S.convs.reduce((n, c) => n + (c.unread ? 1 : 0), 0);
 
 function showLogin(message = '', keep = {}) {
   closeWs();
+  stopVoice(true);
   S.me = null;
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* chế độ riêng tư */ } };
   const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -420,6 +421,7 @@ function openWs() {
     wsDelay = 1000;
     wsSend({ type: 'view', id: S.view === 'chats' ? S.active : null });
     if (!S.wsOk) { S.wsOk = true; renderConn(); await refreshAll(); }
+    flushOutbox();
   };
   ws.onmessage = (ev) => { try { onEvent(JSON.parse(ev.data)); } catch { /* bỏ qua */ } };
   ws.onclose = () => {
@@ -568,6 +570,7 @@ window.addEventListener('popstate', () => {
 
 function render() {
   if (!S.me) return;
+  if (S.view !== 'chats') stopVoice(true);
   syncUrl();
   const isPage = S.view !== 'chats';
   wsSend({ type: 'view', id: isPage ? null : S.active });
@@ -779,6 +782,7 @@ function renderList() {
 async function openConv(id) {
   S.view = 'chats'; S.active = id; S.msgs = []; S.noMore = false; S.notesAll = false; S.infoSub = null; S.editNote = null; S.editing = null; S.find = null; S.hl = ''; S.sysOpen = new Set(); S.newBelow = 0;
   S.pending = []; S.replyTo = null;
+  stopVoice(true);
   if (S.fromContact !== id) S.fromContact = null;
   if (S.peek && S.peek !== id) { S.convs = S.convs.filter((c) => c.id !== S.peek); S.peek = null; }
   syncUrl();
@@ -813,6 +817,7 @@ function renderChat() {
   const main = document.getElementById('main');
   if (!main) return;
   if (!S.active) {
+    stopVoice(true);
     main.replaceChildren(h('div', { class: 'nochat' }, h('div', {},
       h('img', { src: '/icons/icon-192.png', alt: '' }),
       h('h2', {}, tr('Chào mừng đến với OminiChat')),
@@ -834,13 +839,14 @@ function renderChat() {
     onchange: (e) => { [...e.target.files].forEach(addFile); e.target.value = ''; } });
   const sendBtn = h('button', { class: 'send', id: 'sendbtn', title: tr('Gửi'), disabled: true, onclick: send, html: svg('send') });
   const composer = h('div', { class: 'composer', id: 'composer' },
-    h('div', { id: 'replybar' }), h('div', { id: 'linkbar' }), h('div', { id: 'pending', class: 'pending' }),
+    h('div', { id: 'outbar', class: 'pending' }), h('div', { id: 'replybar' }), h('div', { id: 'linkbar' }), h('div', { id: 'pending', class: 'pending' }),
     h('div', { class: 'compose-row' },
       h('div', { class: 'popover', id: 'tplpop', hidden: true }), h('div', { class: 'popover emoji', id: 'emojipop', hidden: true }),
       h('div', { class: 'ctools' },
         h('button', { class: 'icon-btn c-emoji', title: tr('Biểu tượng cảm xúc'), onclick: toggleEmoji, html: svg('smile') }),
         h('button', { class: 'icon-btn c-image', title: tr('Gửi ảnh'), onclick: () => { fileInput.accept = 'image/*'; fileInput.click(); fileInput.accept = FILE_ACCEPT; }, html: svg('image') }),
         h('button', { class: 'icon-btn c-file', title: tr('Đính kèm ảnh/tệp'), onclick: () => fileInput.click(), html: svg('paperclip') }),
+        h('button', { class: 'icon-btn c-voice', id: 'voicebtn', title: tr('Ghi âm tin thoại'), 'aria-label': tr('Ghi âm tin thoại'), onclick: toggleVoice, html: svg('mic') }),
         h('button', { class: 'icon-btn c-tpl', title: tr('Tin nhắn mẫu (hoặc gõ /)'), onclick: toggleTemplates, html: svg('file-text') })),
       h('div', { class: 'cinput' }, ta, sendBtn), fileInput));
   const chatMain = h('div', { class: 'chat-main',
@@ -849,7 +855,7 @@ function renderChat() {
     ondrop: (e) => { e.preventDefault(); chatMain.classList.remove('drop'); [...(e.dataTransfer?.files || [])].forEach(addFile); } },
   h('div', { class: 'chat-head', id: 'head' }), h('div', { class: 'findbar', id: 'findbar', 'aria-hidden': 'true' }), h('div', { class: 'findnav', id: 'findnav', 'aria-hidden': 'true' }), h('div', { class: 'pinbar', id: 'pinbar', hidden: true }), h('div', { class: 'msgs', id: 'msgs', onscroll: (e) => edgeLines(e.currentTarget) }), h('div', { class: 'winbar', id: 'winbar', role: 'status', hidden: true }), composer);
   main.replaceChildren(h('div', { class: 'chat' }, chatMain, h('aside', { class: 'info', id: 'info', hidden: !S.infoOpen })));
-  renderHead(); renderMessages(true); renderInfo(); renderPending(); renderReplyBar(); renderFind(); 
+  renderHead(); renderMessages(true); renderInfo(); renderPending(); renderReplyBar(); renderFind(); renderOutbox(); markVoice(); flushOutbox();
 }
 
 /* ----- Tìm trong hội thoại đang mở ----- */
@@ -984,7 +990,9 @@ function renderPinBar() {
 const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function attNodes(list) {
-  return list.map((a) => a.image
+  return list.map((a) => a.audio
+    ? h('audio', { class: 'att-audio', controls: true, preload: 'metadata', src: a.url })
+    : a.image
     ? h('img', { class: 'att-img', src: a.url, alt: a.name, loading: 'lazy', width: 240, height: 180, onclick: () => lightbox(a.url) })
     : h('a', { class: 'att-file', href: a.url, download: a.name, target: '_blank', rel: 'noopener' },
       icon('file'), h('span', { class: 'grow' }, h('b', {}, a.name), h('small', {}, fmtSize(a.size)))));
@@ -1021,7 +1029,7 @@ const ageMin = (m) => (Date.now() - m.created_at) / 60000;
 /** Quyền sửa / thu hồi một tin: chỉ kênh website, khách chưa nhận, trong thời gian cho phép (cài đặt do admin đặt). */
 function msgRights(m) {
   const conv = byId(S.active), L = S.me.limits || {};
-  const base = m.direction === 'out' && !m.recalled_at && !m.seen_at && conv?.channel_type === 'web' && m.id > 0;
+  const base = m.direction === 'out' && !m.recalled_at && !m.seen_at && (conv?.channel_type === 'web' || (conv?.channel_type === 'telegram' && !!m.ext_ids)) && m.id > 0;
   const mine = m.user_id === S.me.id, mgr = S.me.role !== 'agent';
   return { edit: base && mine && L.edit_minutes > 0 && ageMin(m) < L.edit_minutes && !m.attachments?.length,
     recall: base && (mine || mgr) && L.recall_minutes > 0 && ageMin(m) < L.recall_minutes };
@@ -1339,17 +1347,87 @@ function toBottom() {
   S.newBelow = 0; box.scrollTop = box.scrollHeight;
   requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; edgeLines(box); }); // sau khi ảnh/xem trước link dựng xong
 }
-async function postOut(u) {
-  try {
-    const r = await api(`/conversations/${u.conv}/messages`, { method: 'POST', body: { text: u.text, attachments: u.ids, reply_to: u.replyTo?.id } });
-    if (S.active === u.conv && !S.msgs.some((m) => m.id === r.message.id)) S.msgs.push(r.message);
-    if (S.active === u.conv) { renderMessages(true); toBottom(); }
-    if (r.error) toast(tr('Không gửi được tới khách: {error}', { error: tr(r.error) }), true);
-  } catch (e) {
-    fail(e);
-    const ta = document.getElementById('ta');
-    if (S.active === u.conv && ta && !ta.value) { ta.value = u.text; autosize(ta); updateSend(); }
+/* Hàng đợi gửi: mất mạng hoặc máy chủ lỗi thì tin được giữ trong trình duyệt và tự gửi lại theo đúng thứ tự.
+   Mỗi tin có client_id nên gửi lại không tạo bản trùng. */
+const outKey = () => `omnichat_outbox_${S.me.id}`;
+const outbox = () => { try { return JSON.parse(localStorage.getItem(outKey())) || []; } catch { return []; } };
+const saveOutbox = (list) => { try { localStorage.setItem(outKey(), JSON.stringify(list)); } catch { /* bỏ qua */ } renderOutbox(); };
+const dropOut = (cid) => saveOutbox(outbox().filter((x) => x.cid !== cid));
+const canRetry = (e) => !e.status || e.status === 401 || e.status === 429 || e.status >= 500;
+let flushing = false;
+async function deliver(u) {
+  const r = await api(`/conversations/${u.conv}/messages`, { method: 'POST', body: { text: u.text, attachments: u.ids, reply_to: u.replyTo, client_id: u.cid } });
+  if (S.active === u.conv) {
+    if (!S.msgs.some((m) => m.id === r.message.id)) S.msgs.push(r.message);
+    renderMessages(true); toBottom();
   }
+  if (r.error) toast(tr('Không gửi được tới khách: {error}', { error: tr(r.error) }), true);
+}
+async function flushOutbox() {
+  if (flushing || !S.me) return;
+  flushing = true;
+  try {
+    for (let u = outbox()[0]; u; u = outbox()[0]) {
+      try { await deliver(u); } catch (e) {
+        if (canRetry(e)) { saveOutbox(outbox().map((x) => (x.cid === u.cid ? { ...x, waiting: true } : x))); break; }
+        toast(tr('Không gửi được "{text}": {error}', { text: u.text.slice(0, 40), error: e.message }), true);
+        const ta = document.getElementById('ta');
+        if (S.active === u.conv && ta && !ta.value) { ta.value = u.text; autosize(ta); updateSend(); }
+      }
+      dropOut(u.cid);
+    }
+  } finally { flushing = false; }
+}
+function renderOutbox() {
+  const box = document.getElementById('outbar');
+  if (!box) return;
+  const queue = outbox();
+  box.replaceChildren(...(queue[0]?.waiting ? queue : []).filter((u) => u.conv === S.active).map((u) => h('div', { class: 'pend out-wait' }, icon('clock'),
+    h('span', { class: 'pn' }, tr('Chờ mạng: {text}', { text: u.text || tr('[Ảnh/Tệp]') })),
+    h('button', { title: tr('Bỏ tin này'), 'aria-label': tr('Bỏ tin này'), onclick: () => dropOut(u.cid), html: svg('x') }))));
+}
+async function postOut(u) {
+  saveOutbox([...outbox(), u]);
+  await flushOutbox();
+}
+window.addEventListener('online', () => flushOutbox());
+setInterval(() => { if (S.me && outbox().length) flushOutbox(); }, 15000);
+
+/* Tin thoại: bấm để ghi, bấm lại để dừng; bản ghi vào khay đính kèm, bấm Gửi mới gửi đi. */
+let voice = null, voiceAsking = false;
+function markVoice() {
+  const b = document.getElementById('voicebtn');
+  if (!b) return;
+  b.classList.toggle('recording', !!voice); b.innerHTML = svg(voice ? 'square' : 'mic');
+  b.title = voice ? tr('Dừng ghi âm') : tr('Ghi âm tin thoại');
+}
+function stopVoice(discard = false) {
+  if (!voice) return;
+  if (discard) voice.discard = true;
+  voice.rec.stop();
+}
+async function toggleVoice() {
+  if (voice) return stopVoice();
+  if (voiceAsking) return;
+  const type = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => window.MediaRecorder?.isTypeSupported(t));
+  if (!type || !navigator.mediaDevices) return toast(tr('Thiết bị này không ghi âm được (cần HTTPS và quyền dùng micro)'), true);
+  let stream;
+  const conv = S.active;
+  voiceAsking = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(tr('Chưa được phép dùng micro'), true); } finally { voiceAsking = false; }
+  if (S.active !== conv || S.view !== 'chats' || !S.me) return stream.getTracks().forEach((t) => t.stop()); // đã rời đi trong lúc chờ cấp quyền
+  const rec = new MediaRecorder(stream, { mimeType: type }), chunks = [];
+  const mine = (voice = { rec, discard: false });
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    clearTimeout(limit); voice = null; markVoice();
+    if (mine.discard || S.active !== conv) return;
+    const ext = type === 'audio/mp4' ? 'm4a' : type.split('/')[1];
+    addFile(new File(chunks, `${tr('tin-thoai')}.${ext}`, { type }));
+  };
+  const limit = setTimeout(() => stopVoice(), 180e3);
+  rec.start(); markVoice();
 }
 function send() {
   const ta = document.getElementById('ta');
@@ -1357,7 +1435,7 @@ function send() {
   const ready = S.pending.filter((p) => p.id && !p.uploading);
   if ((!text && !ready.length) || !S.active || S.pending.some((p) => p.uploading)) return;
   if (S.editing) { saveEdit(ta, text); return; }
-  const u = { conv: S.active, text, ids: ready.map((p) => p.id), replyTo: S.replyTo };
+  const u = { cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), conv: S.active, text, ids: ready.map((p) => p.id), replyTo: S.replyTo?.id };
   ta.value = ''; autosize(ta); S.pending = []; S.replyTo = null;
   renderPending(); renderReplyBar(); updateSend(); ta.focus();
   toBottom();
@@ -1717,6 +1795,7 @@ async function renderDash() {
       tile(tr('Hôm nay'), st.inToday, tr(`khách gửi · {outToday} đã trả lời`, { outToday: st.outToday })),
       tile(tr('Khách mới hôm nay'), st.newToday),
       tile(tr('Phản hồi đầu tiên'), fmtDuration(st.medianFirstReplyMs), st.repliedCount ? tr(`trung vị · {repliedCount} hội thoại / 7 ngày`, { repliedCount: st.repliedCount }) : tr('chưa đủ dữ liệu')),
+      tile(tr('Hài lòng'), st.ratingCount ? `${st.ratingAvg}/5` : '—', st.ratingCount ? tr(`{n} đánh giá / 30 ngày`, { n: st.ratingCount }) : tr('chưa đủ dữ liệu')),
       tile(tr('Khách chờ mỗi lượt'), fmtDuration(st.medianReplyMs), st.turnCount ? tr(`trung vị · {turnCount} lượt / 7 ngày`, { turnCount: st.turnCount }) : tr('chưa đủ dữ liệu'))),
     h('div', { class: 'card' }, h('div', { class: 'row sb' }, h('h2', { style: 'margin:0' }, tr('Tin nhắn khách gửi, 7 ngày qua')), toggle), cols, table),
     h('div', { class: 'card' }, h('h2', {}, tr('Theo kênh (tin khách gửi, 7 ngày)')), channels),

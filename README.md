@@ -85,7 +85,9 @@ Only official APIs are used, so accounts are not at risk of being blocked. **Add
 **Messages**
 - Message menu (right-click / long-press): Reply, Forward, Copy, Pin, Turn into internal note, View details, Edit, Recall. A reply / forward / more row appears on hover; the 👍 button adds a reaction (internal only, not sent to the channel).
 - **Multiple pinned messages** (up to 5): a pin bar under the header, a floating "+N pinned" list, and a **conversation board** (All / Pinned / Notes).
-- **Edit / recall sent messages:** website channel only, while the customer has not received the message and within the allowed time (defaults: edit 15 min, recall 10 min). Facebook and Zalo OA are off because no officially verified API was found.
+- **Edit / recall sent messages:** website channel (while the customer has not received the message) and Telegram, within the allowed time (defaults: edit 15 min, recall 10 min). Facebook and Zalo OA are off because no officially verified API was found.
+- **Voice messages** (staff and website visitors, up to 3 minutes; needs HTTPS and microphone permission; an embedding `<iframe>` needs `allow="microphone"`).
+- **Retry when offline:** unsent messages stay in the staff browser and are resent in order, without duplicates.
 - Staff messages show **"Sent by <name>"** underneath (internal only, customers never see it).
 
 **Customer panel**
@@ -94,6 +96,7 @@ Split into groups that open a detail page: customer details (name, phone, email,
 The website chat widget invites visitors to leave a name / email / phone number after their first message (**optional**). It only fills empty fields; a phone number typed by the visitor is marked **unverified** until staff confirm or change it.
 
 **Automation and administration** (Settings)
+- **Satisfaction survey** (off by default): closing a website conversation asks the visitor to rate 1–5; the 30-day average is on the dashboard.
 - Round-robin auto-assign to staff who are online, "Ready" and under their load limit; greeting message; after-hours message; SLA alerts for managers; keyword rules → add tag / set stage / assign; one-click **macros**; template variables `{tên khách}`, `{tên}`, `{sđt}`, `{nhân viên}`; outbound webhook.
 - `@username` mentions in notes; reminders; per-agent reports (first response and wait per turn, CSV); audit log; daily backups (`data/backups`, last 7 kept); two-factor authentication (TOTP); work status and "do not disturb".
 - Desktop shortcuts: `J`/`K` next / previous conversation, `E` close / reopen, `/` focus the composer, `Ctrl+K` search.
@@ -109,7 +112,7 @@ server/   index.js (HTTP, WebSocket, webhooks, widget) · core.js (business logi
 public/   index.html · app.js (UI core) · features.js (business-feature UI) · app.css · tokens.css
           i18n.js + i18n-en.js (languages) · fonts.css + fonts/ (generated, self-hosted fonts) · flags/
           sw.js (service worker) · widget.* (customer chat widget) · icon-set.js (generated) · icons/
-scripts/  smoke-test.js (53 end-to-end checks) · check-*.js (ratchets) · build-icons.js · build-fonts.js · reset-password.js
+scripts/  smoke-test.js (57 end-to-end checks) · check-*.js (ratchets) · build-icons.js · build-fonts.js · reset-password.js
 data/     chat.db, uploads/, backups/, vapid.json — NEVER commit, and back it up
 ```
 
@@ -152,7 +155,8 @@ Need a new icon: add its Lucide name to `USED` in `scripts/build-icons.js`, then
 - Only English and Vietnamese. Appearance choices are per browser. Wrong-password attempts are counted in memory (a restart clears them). Accent colours orange, purple and rose have only been looked at in dark mode in a quick pass.
 - Sending images or files out to Facebook / Zalo needs a public HTTPS `BASE_URL`; Zalo only sends and receives images, other files go out as links.
 - The Messenger Human Agent tag has not been approved by Meta or tried with a real send.
-- Not built: auto-translation, AI reply suggestions, satisfaction surveys, ZNS, voice messages, an offline send queue, "two agents replying to the same customer" detection.
+- The customer widget does not retry when offline. Telegram edit/recall and voice recording have not been tried with the real service or a real microphone.
+- Not built: auto-translation, AI reply suggestions, ZNS, "two agents replying to the same customer" detection.
 - The unread count is shared by the whole team. Reactions are internal only. There are no automated UI tests.
 - Link preview does not defend against DNS rebinding (an IP change between two lookups).
 

@@ -15,7 +15,7 @@ const LUCIDE = path.join(root, 'node_modules', 'lucide-static');
 const pub = path.join(root, 'public');
 
 export const USED = [
-  'message-circle', 'users', 'settings', 'search', 'send', 'chevron-left', 'info', 'file-text', 'check',
+  'mic', 'square', 'message-circle', 'users', 'settings', 'search', 'send', 'chevron-left', 'info', 'file-text', 'check',
   'paperclip', 'smile', 'chart-column', 'reply', 'x', 'file', 'user', 'clock', 'sticky-note', 'eye', 'pen-line',
   'message-circle-more', 'plus', 'eye-off', 'circle-alert', 'type', 'sun', 'moon', 'monitor', 'rotate-ccw',
   'bell',

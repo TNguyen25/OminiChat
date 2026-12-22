@@ -208,8 +208,14 @@ app.get('/api/conversations/:id/messages', auth, (req, res) => {
   res.json({ conversation: conv, messages: core.listMessages(conv.id, before) });
 });
 
-app.post('/api/conversations/:id/messages', auth, wrap(async (req, res) => {
+const sendingNow = new Set();
+async function postMessage(req, res) {
   const conv = loadConv(req, res); if (!conv) return;
+  const cid = str(req.body.client_id, 40);
+  if (cid) {
+    const old = db.prepare('SELECT id FROM messages WHERE conversation_id = ? AND user_id = ? AND client_id = ?').get(conv.id, req.user.id, cid);
+    if (old) return res.json({ message: core.getMessage(old.id) });
+  }
   const text = str(req.body.text, 2000);
   const attachments = resolveAttachments(req.body.attachments, `u:${req.user.id}`);
   if (!text && !attachments.length) return res.status(400).json({ error: 'Tin nhắn trống' });
@@ -218,6 +224,7 @@ app.post('/api/conversations/:id/messages', auth, wrap(async (req, res) => {
 
   if (req.body.note) {
     const message = core.addMessage(conv.id, { direction: 'note', text, userId: req.user.id, attachments, replyTo });
+    if (cid) db.prepare('UPDATE messages SET client_id = ? WHERE id = ?').run(cid, message.id);
     return res.json({ message });
   }
   if (conv.channel_type !== 'web' && throttled(`send:${req.user.id}`, 60, 60e3)) {
@@ -229,11 +236,20 @@ app.post('/api/conversations/:id/messages', auth, wrap(async (req, res) => {
   const message = core.addMessage(conv.id, {
     direction: 'out', text, userId: req.user.id, status: result.ok ? 'sent' : 'failed', attachments, replyTo,
   });
+  if (cid) db.prepare('UPDATE messages SET client_id = ? WHERE id = ?').run(cid, message.id);
+  if (result.ids?.length) { message.ext_ids = JSON.stringify(result.ids); db.prepare('UPDATE messages SET ext_ids = ? WHERE id = ?').run(message.ext_ids, message.id); }
   if (conv.assignee_id == null) {
     db.prepare('UPDATE conversations SET assignee_id = ? WHERE id = ?').run(req.user.id, conv.id);
   }
   core.touchConversation(conv.id);
   res.json({ message, error: result.ok ? undefined : result.error });
+}
+app.post('/api/conversations/:id/messages', auth, wrap(async (req, res) => {
+  const cid = str(req.body.client_id, 40), key = `${req.user.id}:${cid}`;
+  if (!cid) return postMessage(req, res);
+  if (sendingNow.has(key)) return res.status(429).json({ error: 'Tin này đang được gửi' });
+  sendingNow.add(key);
+  try { await postMessage(req, res); } finally { sendingNow.delete(key); }
 }));
 
 app.post('/api/conversations/:id/read', auth, (req, res) => {
@@ -275,6 +291,8 @@ app.patch('/api/conversations/:id', auth, (req, res) => {
   }
   if (['open', 'closed'].includes(req.body.status)) {
     db.prepare('UPDATE conversations SET status = ? WHERE id = ?').run(req.body.status, conv.id);
+    if (req.body.status === 'closed' && conv.status !== 'closed') core.bus.emit('closed', conv.id);
+    if (req.body.status === 'open') db.prepare('UPDATE conversations SET survey_pending = 0 WHERE id = ?').run(conv.id);
   }
   if (req.body.pin_message !== undefined) {
     const id = Number(req.body.pin_message) || 0;
@@ -339,7 +357,7 @@ app.post('/api/upload', auth, rawBody, (req, res) => {
 app.get('/files/:id', (req, res) => {
   const f = getFile(req.params.id);
   if (!f || !fs.existsSync(f.path)) return res.sendStatus(404);
-  const inline = f.mime.startsWith('image/');
+  const inline = f.mime.startsWith('image/') || f.mime.startsWith('audio/');
   res.set({
     'Content-Type': f.mime,
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
@@ -347,7 +365,7 @@ app.get('/files/:id', (req, res) => {
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'cross-origin',
   });
-  fs.createReadStream(f.path).pipe(res);
+  res.sendFile(path.basename(f.path), { root: path.dirname(f.path) }); // hỗ trợ Range để tua được tin thoại
 });
 
 app.get('/api/stats', auth, (req, res) => res.json(core.computeStats(req.user)));
@@ -590,7 +608,7 @@ app.post('/public/:key/upload', rawBody, (req, res) => {
   if (throttled(`pubup:${req.ip}`, 10, 60e3)) return res.status(429).json({ error: 'Bạn tải lên quá nhanh' });
   try {
     const name = decodeURIComponent(String(req.headers['x-filename'] || 'anh.jpg'));
-    res.json({ file: saveFile(req.body, name, `v:${visitor}`, { imageOnly: true, maxBytes: 5 * 1024 * 1024 }) });
+    res.json({ file: saveFile(req.body, name, `v:${visitor}`, { imageOnly: true, allowAudio: true, maxBytes: 5 * 1024 * 1024 }) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -624,6 +642,20 @@ app.post('/public/:key/contact', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/public/:key/rate', (req, res) => {
+  const ch = publicChannel(req, res); if (!ch) return;
+  const visitor = String(req.body.visitor || ''), score = Number(req.body.score);
+  if (!VISITOR_RE.test(visitor) || !Number.isInteger(score) || score < 1 || score > 5) return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
+  const conv = db.prepare(`SELECT c.id, c.assignee_id FROM conversations c JOIN customers cu ON cu.id = c.customer_id
+    WHERE cu.channel_id = ? AND cu.external_id = ? AND c.survey_pending = 1`).get(ch.id, visitor);
+  if (!conv) return res.status(404).json({ error: 'Không có khảo sát nào đang chờ' });
+  db.prepare('UPDATE conversations SET survey_pending = 0 WHERE id = ?').run(conv.id);
+  db.prepare('INSERT INTO ratings (conversation_id, user_id, score, at) VALUES (?,?,?,?)').run(conv.id, conv.assignee_id, score, Date.now());
+  core.addMessage(conv.id, { direction: 'system', text: `Khách đánh giá: ${score}/5` });
+  core.touchConversation(conv.id);
+  res.json({ ok: true });
+});
+
 app.get('/public/:key/messages', (req, res) => {
   const ch = publicChannel(req, res); if (!ch) return;
   const visitor = String(req.query.visitor || '');
@@ -635,7 +667,7 @@ app.get('/public/:key/messages', (req, res) => {
     .filter((m) => !m.recalled_at)
     .map((m) => ({ id: m.id, from: m.direction === 'in' ? 'me' : 'agent', text: m.text, attachments: m.attachments, at: m.created_at, edited: !!m.edited_at })) : [];
   if (conv) db.prepare("UPDATE messages SET seen_at = ? WHERE conversation_id = ? AND direction = 'out' AND seen_at IS NULL").run(Date.now(), conv.id);
-  res.json({ messages });
+  res.json({ messages, survey: !!(conv && db.prepare('SELECT survey_pending AS p FROM conversations WHERE id = ?').get(conv.id).p) });
 });
 
 app.get('/public/:key/stream', (req, res) => {

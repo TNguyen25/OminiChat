@@ -50,6 +50,7 @@ export function publicUser(u) {
 
 export const SETTING_DEFAULTS = {
   auto_assign: { on: false },
+  survey: { on: false },
   greeting: { on: false, text: 'Xin chào {tên khách}! Cảm ơn bạn đã nhắn tin. Nhân viên sẽ phản hồi ngay ạ.' },
   after_hours: { on: false, text: 'Hiện shop đã ngoài giờ làm việc. Chúng tôi sẽ phản hồi {tên khách} ngay khi mở cửa lại ạ.', start: '08:00', end: '21:00' },
   sla_minutes: 15,
@@ -248,6 +249,7 @@ function shapeMsg(r) {
 
 export function attLabel(att) {
   if (!att.length) return '';
+  if (att.every((a) => a.audio)) return '[Tin thoại]';
   return att.every((a) => a.image) ? '[Hình ảnh]' : `[Tệp] ${att[0].name}`;
 }
 
@@ -259,7 +261,7 @@ export function addMessage(convId, { direction, text = '', userId = null, status
       VALUES (?,?,?,?,?,?,?,?)`).run(convId, direction, userId, text, status, t, JSON.stringify(attachments), replyTo);
     if (direction === 'in') {
       db.prepare(`UPDATE conversations SET last_text = ?, last_sender = NULL, last_message_at = ?, unread = unread + 1,
-        status = 'open', snooze_until = 0 WHERE id = ?`).run(preview, t, convId);
+        status = 'open', snooze_until = 0, survey_pending = 0 WHERE id = ?`).run(preview, t, convId);
     } else if (direction === 'out' && auto) {
       db.prepare('UPDATE conversations SET last_text = ?, last_sender = 0, last_message_at = ?, last_auto_at = ? WHERE id = ?').run(preview, t, t, convId);
     } else if (direction === 'out') {
@@ -355,6 +357,8 @@ export function computeStats(user) {
     if (c && m.direction === 'in') byChannel.set(c.channel_name, (byChannel.get(c.channel_name) || 0) + 1);
   }
 
+  const scores = db.prepare('SELECT conversation_id, score FROM ratings WHERE at >= ?').all(Date.now() - 30 * DAY).filter((r) => ids.has(r.conversation_id));
+
   // Lượt chờ được trả lời trong 7 ngày qua: riêng lượt đầu, và tính mọi lượt.
   const recent = replyWaits().filter((w) => w.at >= week0 && ids.has(w.conversation_id));
   const mid = (list) => (list.length ? list.map((w) => w.wait).sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
@@ -380,6 +384,8 @@ export function computeStats(user) {
     repliedCount: firsts.length,
     medianReplyMs: mid(recent),
     turnCount: recent.length,
+    ratingCount: scores.length,
+    ratingAvg: scores.length ? Math.round((scores.reduce((a, r) => a + r.score, 0) / scores.length) * 10) / 10 : null,
     days,
     agents,
     channels: [...byChannel].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),

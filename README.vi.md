@@ -85,7 +85,9 @@ Chỉ dùng API chính thức để tài khoản không bị khóa. Nút **Thêm
 **Tin nhắn**
 - Menu tin (chuột phải / nhấn giữ): Trả lời, Chuyển tiếp, Sao chép, Ghim, Chuyển thành ghi chú nội bộ, Xem chi tiết, Sửa, Thu hồi. Nút ba chấm / trả lời / chuyển tiếp hiện khi rê chuột; nút 👍 để thả cảm xúc (chỉ nội bộ, không gửi sang kênh).
 - **Ghim nhiều tin** (tối đa 5): thanh ghim dưới tiêu đề, danh sách nổi "+N ghim", **Bảng tin hội thoại** (Tất cả / Tin ghim / Ghi chú).
-- **Sửa / thu hồi tin đã gửi:** chỉ kênh website, khi khách chưa nhận và trong thời gian cho phép (mặc định sửa 15 phút, thu hồi 10 phút). Facebook / Zalo OA chưa có API chính thức được xác minh nên không bật.
+- **Sửa / thu hồi tin đã gửi:** kênh website (khi khách chưa nhận) và Telegram, trong thời gian cho phép (mặc định sửa 15 phút, thu hồi 10 phút). Facebook / Zalo OA chưa có API chính thức được xác minh nên không bật.
+- **Tin thoại** (nhân viên và khách trên website, tối đa 3 phút; cần HTTPS và quyền micro; khung chat nhúng `<iframe>` cần thêm `allow="microphone"`).
+- **Gửi lại khi mất mạng:** tin chưa gửi được giữ trong trình duyệt của nhân viên và tự gửi lại theo thứ tự, không tạo bản trùng.
 - Dưới tin của nhân viên có dòng **"Được gửi bởi <tên>"** (chỉ nội bộ, khách không thấy).
 
 **Khách hàng (bảng thông tin)**
@@ -94,6 +96,7 @@ Chia thành các cụm, bấm để vào chi tiết: thông tin khách (tên, đ
 Khung chat website mời khách để lại tên / email / số điện thoại sau tin đầu tiên (**không bắt buộc**). Thông tin này chỉ điền vào ô còn trống; số khách tự nhập được đánh dấu **chưa xác minh** cho tới khi nhân viên xác nhận hoặc sửa.
 
 **Tự động hóa & quản trị** (Cài đặt)
+- **Khảo sát hài lòng** (mặc định tắt): đóng hội thoại website thì khách được mời chấm 1–5; điểm trung bình 30 ngày ở trang Tổng quan.
 - Tự chia vòng tròn cho nhân viên online + "Sẵn sàng" + chưa đủ tải; tin chào; tin ngoài giờ; cảnh báo SLA cho quản lý; quy tắc từ khóa → gắn nhãn / đổi giai đoạn / giao việc; **macro** một chạm; biến trong tin mẫu `{tên khách}`, `{tên}`, `{sđt}`, `{nhân viên}`; webhook ra ngoài.
 - Nhắc tên đồng nghiệp bằng `@tên_đăng_nhập` trong ghi chú; nhắc việc; báo cáo theo nhân viên (phản hồi đầu và thời gian chờ mỗi lượt, CSV); nhật ký hoạt động; sao lưu hằng ngày (`data/backups`, giữ 7 bản); xác thực 2 lớp (TOTP); trạng thái làm việc và "không làm phiền".
 - Phím tắt máy tính: `J`/`K` chuyển hội thoại, `E` đóng/mở lại, `/` vào ô soạn, `Ctrl+K` tìm kiếm.
@@ -109,7 +112,7 @@ server/   index.js (HTTP, WebSocket, webhook, widget) · core.js (nghiệp vụ,
 public/   index.html · app.js (lõi giao diện) · features.js (giao diện tính năng nghiệp vụ) · app.css · tokens.css
           i18n.js + i18n-en.js (ngôn ngữ) · fonts.css + fonts/ (phông tự lưu, sinh tự động) · flags/
           sw.js (service worker) · widget.* (khung chat cho khách) · icon-set.js (sinh tự động) · icons/
-scripts/  smoke-test.js (53 kiểm tra end-to-end) · check-*.js (ratchet) · build-icons.js · build-fonts.js · reset-password.js
+scripts/  smoke-test.js (57 kiểm tra end-to-end) · check-*.js (ratchet) · build-icons.js · build-fonts.js · reset-password.js
 data/     chat.db, uploads/, backups/, vapid.json — KHÔNG commit, nhớ sao lưu
 ```
 
@@ -152,7 +155,8 @@ Cần icon mới: thêm tên Lucide vào `USED` trong `scripts/build-icons.js` r
 - Chỉ có tiếng Anh và tiếng Việt. Lựa chọn giao diện lưu theo trình duyệt. Số lần sai mật khẩu đếm trong bộ nhớ (khởi động lại là xóa). Các màu cam, tím, hồng mới xem lướt ở chế độ tối.
 - Gửi ảnh/tệp ra Facebook/Zalo cần `BASE_URL` là HTTPS công khai; Zalo chỉ nhận/gửi ảnh, tệp khác gửi dưới dạng liên kết.
 - Thẻ Human Agent của Messenger chưa được Meta duyệt và chưa gửi thử thật.
-- Chưa làm: dịch tự động, gợi ý trả lời bằng AI, khảo sát hài lòng, ZNS, tin thoại, hàng đợi khi mất mạng, "phát hiện hai người cùng trả lời một khách".
+- Khung chat của khách chưa tự gửi lại khi mất mạng. Sửa/thu hồi trên Telegram và tin thoại chưa thử với dịch vụ, micro thật.
+- Chưa làm: dịch tự động, gợi ý trả lời bằng AI, ZNS, "phát hiện hai người cùng trả lời một khách".
 - Số "chưa đọc" dùng chung cho cả đội. Cảm xúc chỉ nội bộ. Chưa có kiểm thử tự động cho giao diện.
 - Xem trước link chưa chống được DNS rebinding (đổi IP giữa hai lần phân giải).
 

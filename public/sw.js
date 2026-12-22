@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'omnichat-v76';
+const VERSION = 'omnichat-v78';
 const SHELL = ['/', '/tokens.css', '/fonts.css', '/app.css', '/app.js', '/features.js', '/icon-set.js', '/i18n.js', '/flags/gb.svg', '/flags/vn.svg', '/i18n-en.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -16,11 +16,11 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (req.method !== 'GET' || url.origin !== location.origin || req.headers.has('range')) return;
   if (/^\/(api|public|webhook|oauth|ws|w)(\/|$)/.test(url.pathname)) return;
   e.respondWith(
     fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      if (res.status === 200) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('/') : Response.error()))));
 });

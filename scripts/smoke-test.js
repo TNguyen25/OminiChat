@@ -404,6 +404,45 @@ try {
   assert.equal((await new Client().req('GET', '/api/contacts')).status, 401);
   ok('email khách, danh bạ, thẻ liên hệ website (không ghi đè, che theo vai trò)');
 
+  // hàng đợi gửi lại, khảo sát hài lòng, tin thoại, Telegram sửa/thu hồi
+  const once = { text: 'gửi một lần', client_id: 'cid-test-1' };
+  const m1 = (await admin.req('POST', `/api/conversations/${convId}/messages`, once)).data.message;
+  const m2 = (await admin.req('POST', `/api/conversations/${convId}/messages`, once)).data.message;
+  assert.equal(m2.id, m1.id, 'gửi lại cùng client_id không tạo tin trùng');
+  ok('gửi lại khi mất mạng không tạo tin trùng');
+  const rate = (score) => pub.req('POST', `/public/${web.key}/rate`, { visitor, score });
+  await admin.req('PUT', '/api/settings', { survey: { on: true } });
+  assert.equal((await rate(5)).status, 404, 'chưa đóng thì chưa được chấm');
+  await admin.req('PATCH', `/api/conversations/${convId}`, { status: 'closed' });
+  assert.equal((await pub.req('GET', `/public/${web.key}/messages?visitor=${visitor}`)).data.survey, true);
+  assert.equal((await rate(9)).status, 400);
+  assert.equal((await rate(4)).status, 200);
+  assert.equal((await rate(4)).status, 404, 'mỗi lần đóng chỉ chấm một lần');
+  const st = (await admin.req('GET', '/api/stats')).data;
+  assert.equal(st.ratingCount, 1); assert.equal(st.ratingAvg, 4);
+  await admin.req('POST', `/api/conversations/${convId}/messages`, { text: 'hỗ trợ thêm' });
+  await admin.req('PATCH', `/api/conversations/${convId}`, { status: 'open' });
+  await admin.req('PATCH', `/api/conversations/${convId}`, { status: 'closed' });
+  await pub.req('POST', `/public/${web.key}/send`, { visitor, text: 'còn hỏi' });
+  assert.equal((await rate(5)).status, 404, 'khách nhắn lại thì hủy khảo sát đang chờ');
+  await admin.req('PUT', '/api/settings', { survey: { on: false } });
+  ok('khảo sát hài lòng sau khi đóng hội thoại website');
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(32)]);
+  const voiceUp = await fetch(`${BASE}/public/${web.key}/upload?visitor=${visitor}`, { method: 'POST', headers: { 'X-Filename': 'voice.webm', 'Content-Type': 'application/octet-stream' }, body: webm });
+  const voiceFile = (await voiceUp.json()).file;
+  assert.equal(voiceFile.audio, true);
+  const part = await fetch(BASE + voiceFile.url, { headers: { Range: 'bytes=0-3' } });
+  assert.equal(part.status, 206); assert.equal(part.headers.get('content-type'), 'audio/webm');
+  ok('tin thoại tải lên được và tua được');
+  {
+    const { sendOut } = await import('../server/channels.js');
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, result: { message_id: 77 } }), { headers: { 'Content-Type': 'application/json' } });
+    try { assert.deepEqual((await sendOut({ type: 'telegram', config: { bot_token: 't' } }, { external_id: '1' }, 'chào')).ids, [77]); }
+    finally { globalThis.fetch = real; }
+  }
+  ok('Telegram trả về mã tin để sửa / thu hồi');
+
   // nhắc việc
   const rem = await admin.req('POST', `/api/conversations/${cv.id}/reminders`, { due_at: Date.now() + 3600e3, text: 'Gọi lại chị Hà' });
   assert.equal(rem.status, 200);
