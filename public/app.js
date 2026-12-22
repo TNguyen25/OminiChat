@@ -205,14 +205,15 @@ const S = {
   me: null, view: 'chats', filter: 'all', q: '',
   hits: [],
   find: null, hl: '', sysOpen: new Set(), jb: null, newBelow: 0,
-  convs: [], active: null, msgs: [], noMore: false,
+  convs: [], unread: new Set(), more: false, limit: 0, listKey: null, listSeq: 0, active: null, msgs: [], noMore: false,
   users: [], channels: [], templates: [],
   infoOpen: false, ws: null, wsOk: true,
   pending: [], replyTo: null, presence: {}, stats: null,
   sound: localStorage.getItem('omnichat_sound') !== '0',
 };
 const byId = (id) => S.convs.find((c) => c.id === id);
-const unreadTotal = () => S.convs.reduce((n, c) => n + (c.unread ? 1 : 0), 0);
+const unreadTotal = () => S.unread.size;
+const PAGE = 60;
 
 /* ---------- Sign-in ---------- */
 
@@ -220,6 +221,7 @@ function showLogin(message = '', keep = {}) {
   closeWs();
   stopVoice(true);
   S.me = null;
+  S.convs = []; S.unread = new Set(); S.listKey = null; // the next user must not inherit this list
   const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } };
   const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const err = h('div', { class: 'login-err', role: 'alert', hidden: !message }, icon('circle-alert'), h('span', {}, message));
@@ -332,13 +334,21 @@ function showLogin(message = '', keep = {}) {
 
 /* ---------- Boot ---------- */
 
+let bootTimer = null;
 async function boot() {
+  clearTimeout(bootTimer);
   try {
     const { user, channel_ids, limits } = await api('/me');
     S.me = { ...user, channel_ids, limits };
   } catch { return showLogin(); }
   if (LANG !== LANG_AT_LOAD) return location.reload(); // language changed on the sign-in page: rebuild the app in the new language
-  await Promise.all([loadChannels(), loadUsers(), loadTemplates(), loadConvs()]);
+  try { await Promise.all([loadChannels(), loadUsers(), loadTemplates(), loadConvs()]); } catch {
+    if (document.getElementById('login-user')) return; // the session expired: the sign-in page is already shown
+    // a flaky network must not leave a blank screen: say so and try again
+    $root.replaceChildren(h('div', { class: 'empty' }, tr('Không tải được dữ liệu, đang thử lại…')));
+    bootTimer = setTimeout(boot, 3000);
+    return;
+  }
   openWs();
   applyRoute();
   render();
@@ -375,7 +385,14 @@ function hl(text, q, snip = false) {
 }
 const convQuery = () => new URLSearchParams({ filter: S.filter, q: S.q }).toString();
 const loadConvs = async () => {
-  S.convs = (await api(`/conversations?${convQuery()}`)).conversations;
+  const key = convQuery();
+  if (key !== S.listKey) { S.listKey = key; S.limit = PAGE; } // another filter or search starts from the first page
+  const seq = ++S.listSeq;
+  const r = await api(`/conversations?${key}&limit=${S.limit}`);
+  if (seq !== S.listSeq) return; // a newer request (other filter or search) has replaced this one
+  const open = S.convs.find((c) => c.id === S.active);
+  S.convs = r.conversations; S.more = r.more; S.unread = new Set(r.unread_ids);
+  if (open && !S.convs.some((c) => c.id === open.id) && matchesFilter(open) && matchesQuery(open)) S.convs.push(open); // keep the open chat
   updateBadge();
   loadHits();
 };
@@ -463,7 +480,14 @@ function matchesFilter(c) {
 function matchesQuery(c) {
   return !S.q || norm(`${c.customer_name} ${c.phone || ''} ${c.last_text || ''}`).includes(norm(S.q).trim());
 }
+/** Read new customer messages to screen readers (the message list is re-rendered too often to be a live region itself). */
+function announce(text) {
+  let box = document.getElementById('sr-live');
+  if (!box) { box = h('div', { id: 'sr-live', class: 'sr-only', role: 'status', 'aria-live': 'polite' }); document.body.append(box); }
+  box.textContent = text;
+}
 function mergeConv(conv) {
+  if (conv.unread && !(conv.snooze_until > Date.now())) S.unread.add(conv.id); else S.unread.delete(conv.id);
   const i = S.convs.findIndex((c) => c.id === conv.id);
   if (conv.snooze_until > Date.now() && conv.id !== S.peek) { if (i >= 0) S.convs.splice(i, 1); return; } // snoozed: hide from the list
   const visible = matchesFilter(conv) && matchesQuery(conv);
@@ -499,6 +523,7 @@ function onEvent(ev) {
     updateBadge();
     if (S.view === 'chats') { renderList(); if (wasActive) { renderMessages(true); renderHead(); if (ev.message.direction === 'note') renderInfo(); } }
     if (ev.message.direction === 'in') {
+      announce(`${ev.conversation.customer_name}: ${ev.message.text || tr('[Ảnh/Tệp]')}`);
       if (!wasActive || document.visibilityState !== 'visible') beep();
       if (!wasActive && document.visibilityState === 'visible') {
         toast(`${ev.conversation.customer_name}: ${(ev.message.text || (ev.message.attachments?.length ? tr('[Ảnh/Tệp]') : '')).slice(0, 60)}`);
@@ -671,6 +696,12 @@ function headMore(c) {
 }
 
 let searchTimer = null;
+let loadingMore = false;
+async function loadMore(box) {
+  if (!S.more || loadingMore || box.scrollHeight - box.scrollTop - box.clientHeight > 300) return;
+  loadingMore = true;
+  try { S.limit += PAGE; await loadConvs(); renderList(); } catch (x) { fail(x); } finally { loadingMore = false; }
+}
 
 const patchConv = async (c, body) => { try { mergeConv((await api(`/conversations/${c.id}`, { method: 'PATCH', body })).conversation); updateBadge(); renderList(); if (S.active === c.id) { renderHead(); renderInfo(); } } catch (x) { fail(x); } };
 function snoozeChoices() {
@@ -738,7 +769,7 @@ function renderList() {
         searchTimer = setTimeout(async () => { try { await loadConvs(); renderList(); } catch (x) { fail(x); } }, 250);
       } });
     head = h('div', { class: 'list-head' }, h('div', { class: 'search' }, icon('search'), input));
-    col.replaceChildren(head, h('div', { class: 'chips', id: 'chips' }), h('div', { class: 'convs', id: 'convs' }));
+    col.replaceChildren(head, h('div', { class: 'chips', id: 'chips' }), h('div', { class: 'convs', id: 'convs', onscroll: (e) => loadMore(e.currentTarget) }));
   }
   const chips = document.getElementById('chips');
   chips.replaceChildren(...FILTERS.map(([k, label]) => h('button', {
@@ -796,6 +827,7 @@ async function openConv(id) {
     if (r.conversation.unread) {
       await api(`/conversations/${id}/read`, { method: 'POST' });
       const c = byId(id); if (c) c.unread = 0;
+      S.unread.delete(id);
     }
     updateBadge(); renderList(); renderHead(); renderMessages(true); renderInfo();
   } catch (e) { fail(e); }
@@ -1036,14 +1068,25 @@ function msgRights(m) {
 }
 /** Shared dialog: title + close button, closes on backdrop click / Esc. */
 function openModal(title, ...body) {
-  const close = () => { wrap.remove(); document.removeEventListener('keydown', esc, true); };
-  const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const opener = document.activeElement;
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', esc, true); opener?.focus?.(); };
+  const esc = (e) => {
+    if ([...document.querySelectorAll('.modal')].pop() !== wrap) return; // only the topmost dialog
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key !== 'Tab') return;
+    const items = [...wrap.querySelectorAll('button, [href], input, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent);
+    if (!items.length) return;
+    const at = items.indexOf(document.activeElement), next = e.shiftKey ? at - 1 : at + 1;
+    e.preventDefault(); // focus stays inside the dialog
+    items[(next + items.length) % items.length].focus();
+  };
   const wrap = h('div', { class: 'modal', onclick: (e) => { if (e.target === wrap) close(); } },
-    h('div', { class: 'modal-box', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'modal-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'icon-btn', title: tr('Đóng'), html: svg('x'), onclick: close })),
       h('div', { class: 'modal-body' }, ...body)));
   document.addEventListener('keydown', esc, true);
   document.body.append(wrap);
+  wrap.querySelector('button')?.focus();
   return close;
 }
 /** "Message info" like Zalo: the message, sender, time, and whether the customer received it. */

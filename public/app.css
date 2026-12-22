@@ -6,7 +6,7 @@
   --panel: #fff;
   --line: #e4e8ee;
   --text: #081c36;
-  --muted: #7589a3;
+  --muted: #54677f;
   --danger: #e5484d;
   --ok: #16a34a;
   --note: #fff7d6;
@@ -351,7 +351,7 @@ button { cursor: pointer; }
 /* ---------- Dark theme (set data-theme="dark" on <html>) ---------- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #121214; --panel: #1c1c1e; --line: #2c2c30; --text: #f2f2f7; --text2: #b4bccb; --muted: #8e93a0;
+  --bg: #121214; --panel: #1c1c1e; --line: #2c2c30; --text: #f2f2f7; --text2: #b4bccb; --muted: #a0a5b2;
   --soft: #2a2a2e; --hover: #242428; --blue-soft: color-mix(in srgb, var(--blue) 26%, #1c1c1e); --note: #3d3512;
   --bubble-in: #2c2c30; --bubble-out: color-mix(in srgb, var(--blue) 48%, #1c1c1e); --sys: rgba(255, 255, 255, .08);
   --series: #338ced; --ok-t: #4ade80; --warn-t: #fbbf24; --bad-t: #ff8a8d;
@@ -1206,3 +1206,8 @@ body.autoscroll, body.autoscroll * { cursor: ns-resize !important; }
 .icon-btn.recording { color: var(--danger); }
 .out-wait { max-width: 100%; }
 #outbar .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* accessibility: screen-reader-only text, larger tap targets that do not change the look */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.linkbtn, .chip.sm, .tag button, .pend button { position: relative; }
+.linkbtn::after, .chip.sm::after, .tag button::after, .pend button::after { content: ''; position: absolute; inset: -4px; }

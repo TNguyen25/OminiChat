@@ -618,6 +618,7 @@ window.EN = {
  "Đặt lại": "Reset",
   "Tìm tên, số điện thoại…": "Search name or phone…",
   "Tự động: ": "Auto: ",
+  "Không tải được dữ liệu, đang thử lại…": "Could not load data, retrying…",
   "Không ghi âm được. Hãy cho phép dùng micro.": "Cannot record. Please allow the microphone.",
   "Không gửi được tệp, vui lòng thử lại.": "Could not send the file, please try again.",
   "Không tải được tệp": "Upload failed",

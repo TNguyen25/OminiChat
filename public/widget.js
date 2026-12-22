@@ -43,6 +43,7 @@
     if (text) { const s = document.createElement('span'); s.textContent = text; d.append(s); }
     msgs.append(d);
     msgs.scrollTop = msgs.scrollHeight;
+    return d;
   };
 
   // Translate the static text in widget.html (key = the exact Vietnamese text in the HTML)
@@ -52,7 +53,14 @@
   for (const el of document.querySelectorAll('[aria-label]')) el.setAttribute('aria-label', tr(el.getAttribute('aria-label')));
 
   fetch(`/public/${key}/info`).then((r) => r.json()).then((d) => { if (d.name) document.getElementById('title').textContent = d.name; }).catch(() => {});
-  fetch(`/public/${key}/messages?visitor=${visitor}`).then((r) => r.json()).then((d) => { (d.messages || []).forEach((m) => add(m.from, m.text, m.attachments, m.id)); if (d.survey) askRating(); }).catch(() => {});
+  fetch(`/public/${key}/messages?visitor=${visitor}`).then((r) => r.json()).then((d) => {
+    (d.messages || []).forEach((m) => { const el = add(m.from, m.text, m.attachments, m.id); if (m.cid) { el.dataset.cid = m.cid; dequeue(m.cid); } });
+    if (d.survey) askRating();
+  }).catch(() => {}).then(() => {
+    // messages still waiting from an earlier visit (skip those already on screen)
+    for (const q of pending()) if (!bubble(q.cid)) { const el = add('me', q.text, q.files || []); el.dataset.cid = q.cid; el.classList.add('waiting'); }
+    flush();
+  });
 
   const es = new EventSource(`/public/${key}/stream?visitor=${visitor}`);
   es.onmessage = (e) => {
@@ -66,11 +74,39 @@
     } catch { /* ignore */ }
   };
 
-  const send = async (text, attachments) => {
-    const r = await fetch(`/public/${key}/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visitor, text, attachments: attachments.map((a) => a.id) }) });
-    if (!r.ok) throw new Error();
+  // Send queue: kept in the browser while the network or server is down, then resent in order without duplicates.
+  const QUEUE = 'omnichat_out_' + key;
+  let memory = [], flushing = false; // memory: used when storage is unavailable (private mode)
+  // always read from storage: several tabs of the same chat share one queue
+  const pending = () => { try { return JSON.parse(localStorage.getItem(QUEUE)) || []; } catch { return memory; } };
+  const save = (list) => { memory = list; try { localStorage.setItem(QUEUE, JSON.stringify(list)); } catch { /* ignore */ } };
+  const dequeue = (cid) => save(pending().filter((q) => q.cid !== cid));
+  const bubble = (cid) => msgs.querySelector('[data-cid="' + cid + '"]');
+  const flush = async () => {
+    if (flushing) return;
+    flushing = true;
+    try {
+      for (let item = pending()[0]; item; item = pending()[0]) {
+        const r = await fetch(`/public/${key}/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visitor, text: item.text, attachments: item.attachments, client_id: item.cid }) }).catch(() => null);
+        if (!r || r.status === 429 || r.status >= 500) { for (const q of pending()) bubble(q.cid)?.classList.add('waiting'); break; }
+        dequeue(item.cid);
+        if (r.ok) { bubble(item.cid)?.classList.remove('waiting'); askContact(); continue; }
+        // rejected: do not leave it looking sent, give the text back
+        bubble(item.cid)?.remove();
+        if (item.text && !ta.value) ta.value = item.text;
+        add('agent', tr('Không gửi được tin nhắn, vui lòng thử lại.'));
+      }
+    } finally { flushing = false; }
   };
+  const send = (text, attachments, el) => {
+    const cid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    el.dataset.cid = cid;
+    save([...pending(), { cid, text, attachments: attachments.map((a) => a.id), files: attachments }]);
+    return flush();
+  };
+  window.addEventListener('online', flush);
+  setInterval(() => { if (pending().length) flush(); }, 8000);
 
   // The conversation was just closed: invite the customer to rate it 1–5.
   function askRating() {
@@ -143,9 +179,7 @@
         headers: { 'X-Filename': encodeURIComponent(f.name), 'Content-Type': 'application/octet-stream' }, body: f });
       const data = await up.json().catch(() => ({}));
       if (!up.ok) throw new Error(data.error ? tr(data.error, data.params) : tr('Không tải được tệp'));
-      add('me', '', [data.file]);
-      await send('', [data.file]);
-      askContact();
+      await send('', [data.file], add('me', '', [data.file]));
     } catch (e) { add('agent', e.message || tr('Không gửi được tệp, vui lòng thử lại.')); }
   };
   const mic = document.getElementById('mic');
@@ -185,7 +219,6 @@
     const text = ta.value.trim();
     if (!text) return;
     ta.value = ''; ta.style.height = 'auto';
-    add('me', text);
-    try { await send(text, []); askContact(); } catch { add('agent', tr('Không gửi được tin nhắn, vui lòng thử lại.')); }
+    await send(text, [], add('me', text));
   });
 })();

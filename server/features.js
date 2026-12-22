@@ -432,7 +432,7 @@ export function installFeatures({ app, auth, need, wrap, str, clients, sendOut, 
   function agentReport(days) {
     const since = Date.now() - days * DAY;
     const users = db.prepare("SELECT id, name FROM users WHERE active = 1").all();
-    const waits = core.replyWaits().filter((w) => w.at >= since); // credited to whoever replied, not the current assignee
+    const waits = core.replyWaits(since).filter((w) => w.at >= since); // credited to whoever replied, not the current assignee
     const minutes = (list) => (list.length ? Math.round(list.reduce((a, w) => a + w.wait, 0) / list.length / 60000) : null);
     const convs = db.prepare('SELECT id, assignee_id, status, last_message_at FROM conversations WHERE assignee_id IS NOT NULL').all();
     const outMap = new Map(db.prepare("SELECT user_id, COUNT(*) AS n FROM messages WHERE direction = 'out' AND user_id IS NOT NULL AND created_at >= ? GROUP BY user_id").all(since).map((r) => [r.user_id, r.n]));

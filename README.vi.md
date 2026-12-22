@@ -13,6 +13,7 @@ Yêu cầu **Node.js ≥ 22.5** (dùng `node:sqlite`; phát triển trên Node 2
 ```bash
 npm install
 npm start            # http://127.0.0.1:3000
+npm run test:ui      # kiểm thử giao diện bằng Chrome/Edge có sẵn (chạy ẩn, dữ liệu tạm)
 npm test             # ratchet + kiểm thử end-to-end
 npm run dev          # tự nạp lại khi sửa server
 npm run icons        # sinh lại bộ icon + logo PWA
@@ -40,7 +41,7 @@ chat.example.com {
 
 Chạy với `TRUST_PROXY=1 BASE_URL=https://chat.example.com`. Mở link trên điện thoại → "Thêm vào Màn hình chính".
 Thông báo đẩy: Cài đặt → bật "Thông báo tin nhắn mới". iPhone cần iOS 16.4+ và phải cài vào Màn hình chính.
-Server **chưa tự nén gzip**: nên bật nén ở proxy (như ví dụ trên).
+Server tự nén gzip phần chữ và JSON; proxy có thể nén thêm (như ví dụ trên).
 
 ## Phân quyền
 
@@ -76,6 +77,7 @@ Chỉ dùng API chính thức để tài khoản không bị khóa. Nút **Thêm
 
 **Hộp thư**
 - Danh sách hội thoại có bộ lọc (Cần trả lời / Chưa đọc / Của tôi…), **ghim**, **hoãn** (1 giờ, 3 giờ, sáng mai, 3 ngày), đánh dấu chưa đọc, vuốt trên cảm ứng, chuột phải hoặc nhấn giữ để mở menu.
+- Danh sách tải 60 hội thoại đầu, cuộn xuống tải thêm; số chưa đọc trên tiêu đề tính cả phần chưa tải, không phụ thuộc bộ lọc.
 - **Cần trả lời** xếp khách chờ lâu nhất lên đầu và hiện thời gian chờ. Tin tự động (tin chào, ngoài giờ) và tin gửi lỗi **không tính là đã trả lời**.
 - **Danh bạ**: mọi khách được phép xem (kể cả đã đóng hoặc đang hoãn), xếp theo chữ cái, tìm theo tên / số điện thoại / email / nhãn; bấm để xem thông tin khách rồi mở hội thoại.
 - **Tìm kiếm** không phân biệt dấu (`ngoc` khớp `Ngọc`, `d` khớp `đ`): theo khách / số điện thoại và theo **nội dung tin nhắn** bằng chỉ mục toàn văn SQLite FTS5 (1–6 ms trên ~118.000 tin), cộng thanh tìm trong hội thoại đang mở. Khớp theo từ liền nhau, từ cuối khớp tiền tố.
@@ -88,6 +90,8 @@ Chỉ dùng API chính thức để tài khoản không bị khóa. Nút **Thêm
 - **Sửa / thu hồi tin đã gửi:** kênh website (khi khách chưa nhận) và Telegram, trong thời gian cho phép (mặc định sửa 15 phút, thu hồi 10 phút). Facebook / Zalo OA chưa có API chính thức được xác minh nên không bật.
 - **Tin thoại** (nhân viên và khách trên website, tối đa 3 phút; cần HTTPS và quyền micro; khung chat nhúng `<iframe>` cần thêm `allow="microphone"`).
 - **Gửi lại khi mất mạng:** tin chưa gửi được giữ trong trình duyệt của nhân viên và tự gửi lại theo thứ tự, không tạo bản trùng.
+- Khung chat của khách cũng giữ tin chữ chưa gửi được (làm mờ) và tự gửi lại, không tạo bản trùng.
+- **Tiếp cận:** hộp thoại giữ tiêu điểm bàn phím, trình đọc màn hình đọc tin mới, chữ phụ đạt tương phản 4.5:1.
 - Dưới tin của nhân viên có dòng **"Được gửi bởi <tên>"** (chỉ nội bộ, khách không thấy).
 
 **Khách hàng (bảng thông tin)**
@@ -108,11 +112,11 @@ server/   index.js (HTTP, WebSocket, webhook, widget) · core.js (nghiệp vụ,
           connect.js (kết nối Facebook / Zalo bằng đăng nhập, làm mới token, thông tin ứng dụng nền tảng)
           features.js (tự động hóa, quy tắc, nhắc việc, booking, báo cáo, 2FA, sửa/thu hồi, xem trước link)
           linkpreview.js (lấy tiêu đề/ảnh trang, chống SSRF) · channels.js (kết nối kênh)
-          files.js (tải lên) · db.js (SQLite + FTS5) · push.js (Web Push)
+          files.js (tải lên) · compress.js (nén gzip) · db.js (SQLite + FTS5) · push.js (Web Push)
 public/   index.html · app.js (lõi giao diện) · features.js (giao diện tính năng nghiệp vụ) · app.css · tokens.css
           i18n.js + i18n-en.js (ngôn ngữ) · fonts.css + fonts/ (phông tự lưu, sinh tự động) · flags/
           sw.js (service worker) · widget.* (khung chat cho khách) · icon-set.js (sinh tự động) · icons/
-scripts/  smoke-test.js (57 kiểm tra end-to-end) · check-*.js (ratchet) · build-icons.js · build-fonts.js · reset-password.js
+scripts/  smoke-test.js (57 kiểm tra end-to-end) · ui-test.js (18 kiểm tra giao diện) · check-*.js (ratchet) · build-icons.js · build-fonts.js · reset-password.js
 data/     chat.db, uploads/, backups/, vapid.json — KHÔNG commit, nhớ sao lưu
 ```
 
@@ -137,6 +141,7 @@ Mỗi ratchet có ngưỡng **0 vi phạm**; chỉ được giảm, không đư�
 | `check-radius.js` | Bo góc chỉ dùng thang `--r-xs / --r-s / --r-m / --r-full` (chuẩn Windows 11: 8px khối lớn, 4px điều khiển). `--r-m` chỉ dành cho bề mặt cấp trên trong danh sách cho phép; khối nằm trong thẻ dùng `--r-s` để các góc bo đồng tâm |
 | `check-font.js` | Cỡ chữ chỉ dùng thang `--fs-*` trong `tokens.css`, không ghi số px trực tiếp |
 | `check-css.js` | `app.css` phải cân bằng ngoặc và còn đủ quy tắc khung chính (từng có lần xóa nhầm một dòng quy tắc làm cả trang cuộn) |
+| `check-contrast.js` | Chữ phụ đạt tương phản ≥ 4.5:1 trên các nền chính (sáng và tối) và lời chào ở khung chat khách |
 | `check-images.js` | Ảnh `loading="lazy"` phải có `width` và `height` (tránh giật bố cục) |
 | `check-i18n.js` | Mọi chuỗi tiếng Việt trong `public/*.js` phải đi qua `tr()`, mọi khóa phải có bản dịch tiếng Anh, và mọi lỗi tiếng Việt do server trả đều phải có bản dịch. Dòng có `// i18n-ok` được miễn |
 
@@ -157,9 +162,10 @@ Cần icon mới: thêm tên Lucide vào `USED` trong `scripts/build-icons.js` r
 - Chỉ có tiếng Anh và tiếng Việt. Lựa chọn giao diện lưu theo trình duyệt. Số lần sai mật khẩu đếm trong bộ nhớ (khởi động lại là xóa). Các màu cam, tím, hồng mới xem lướt ở chế độ tối.
 - Gửi ảnh/tệp ra Facebook/Zalo cần `BASE_URL` là HTTPS công khai; Zalo chỉ nhận/gửi ảnh, tệp khác gửi dưới dạng liên kết.
 - Thẻ Human Agent của Messenger chưa được Meta duyệt và chưa gửi thử thật.
-- Khung chat của khách chưa tự gửi lại khi mất mạng. Sửa/thu hồi trên Telegram và tin thoại chưa thử với dịch vụ, micro thật.
+- Sửa/thu hồi trên Telegram và tin thoại chưa thử với dịch vụ, micro thật.
 - Chưa làm: dịch tự động, gợi ý trả lời bằng AI, ZNS, "phát hiện hai người cùng trả lời một khách".
-- Số "chưa đọc" dùng chung cho cả đội. Cảm xúc chỉ nội bộ. Chưa có kiểm thử tự động cho giao diện.
+- Số "chưa đọc" dùng chung cho cả đội. Cảm xúc chỉ nội bộ. Kiểm thử giao diện mới phủ các luồng chính, chưa phủ ghi âm và khảo sát.
+- Khung chat khách không xếp hàng ảnh, tệp, tin thoại khi mất mạng (tin thoại vừa ghi sẽ mất). Số "chưa đọc" chỉ tính trong 1.000 hội thoại mới nhất.
 - Xem trước link chưa chống được DNS rebinding (đổi IP giữa hai lần phân giải).
 
 ## Giấy phép bên thứ ba

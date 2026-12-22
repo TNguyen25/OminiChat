@@ -151,7 +151,7 @@ export function norm(s) {
   return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
 
-export function listConversations(user, { filter = 'all', q = '', channel = null, assignee = '', tag = '', days = 0, limit = 300, hidePhone = false, contacts = false } = {}) {
+export function listConversations(user, { filter = 'all', q = '', channel = null, assignee = '', tag = '', days = 0, limit = 300, hidePhone = false, contacts = false, unreadIds = null } = {}) {
   const rows = db.prepare(`${CONV_SELECT} ORDER BY c.last_message_at DESC LIMIT ${contacts ? -1 : 1000}`).all().map(shapeConv);
   const allowed = userChannelIds(user.id);
   const needle = norm(q).trim();
@@ -159,6 +159,8 @@ export function listConversations(user, { filter = 'all', q = '', channel = null
   const t0 = Date.now();
   return rows.filter((c) => {
     if (!canSee(user, c, allowed)) return false;
+    // the badge counts every unread conversation, whatever the filters and the loaded page
+    if (unreadIds && c.unread && !(c.snooze_until > t0)) unreadIds.push(c.id);
     if (filter === 'mine' && c.assignee_id !== user.id) return false;
     if (filter === 'unassigned' && c.assignee_id != null) return false;
     if (filter === 'unread' && !c.unread) return false;
@@ -222,7 +224,7 @@ export function getOrCreateConversation(channel, externalId, name) {
 
 const MSG_SELECT = `
   SELECT m.id, m.conversation_id, m.direction, m.user_id, m.text, m.status, m.created_at,
-         m.attachments, m.reply_to, m.edited_at, m.reactions, m.seen_at, m.recalled_at, u.name AS user_name,
+         m.attachments, m.reply_to, m.edited_at, m.reactions, m.seen_at, m.recalled_at, m.client_id, u.name AS user_name,
          r.text AS reply_text, r.direction AS reply_dir, r.attachments AS reply_att, ru.name AS reply_user
   FROM messages m
   LEFT JOIN users u ON u.id = m.user_id
@@ -310,9 +312,11 @@ const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); retur
  * Each "waiting turn": from the customer's first unanswered message to a staff reply.
  * Automated and failed messages do not count as replies. first = the conversation's first turn.
  */
-export function replyWaits() {
+export function replyWaits(after = 0) {
   const rows = db.prepare(`SELECT conversation_id, direction, user_id, created_at FROM messages
-    WHERE direction = 'in' OR (direction = 'out' AND user_id IS NOT NULL AND status != 'failed') ORDER BY conversation_id, id`).all();
+    WHERE (direction = 'in' OR (direction = 'out' AND user_id IS NOT NULL AND status != 'failed'))
+      AND conversation_id IN (SELECT conversation_id FROM messages WHERE created_at >= ? AND direction = 'out' AND user_id IS NOT NULL)
+    ORDER BY conversation_id, id`).all(after);
   const out = [];
   let conv = null, since = null, first = true;
   for (const m of rows) {
@@ -360,7 +364,7 @@ export function computeStats(user) {
   const scores = db.prepare('SELECT conversation_id, score FROM ratings WHERE at >= ?').all(Date.now() - 30 * DAY).filter((r) => ids.has(r.conversation_id));
 
   // Turns answered in the last 7 days: the first turn separately, and all turns.
-  const recent = replyWaits().filter((w) => w.at >= week0 && ids.has(w.conversation_id));
+  const recent = replyWaits(week0).filter((w) => w.at >= week0 && ids.has(w.conversation_id));
   const mid = (list) => (list.length ? list.map((w) => w.wait).sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
   const firsts = recent.filter((w) => w.first);
 

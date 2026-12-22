@@ -13,6 +13,7 @@ Requires **Node.js ≥ 22.5** (uses `node:sqlite`; developed on Node 24).
 ```bash
 npm install
 npm start            # http://127.0.0.1:3000
+npm run test:ui      # UI tests in a locally installed Chrome/Edge (headless, temporary data)
 npm test             # ratchets + end-to-end smoke tests
 npm run dev          # restart on server changes
 npm run icons        # regenerate the icon set and PWA logo
@@ -40,7 +41,7 @@ chat.example.com {
 
 Run with `TRUST_PROXY=1 BASE_URL=https://chat.example.com`. Open the link on the phone and choose "Add to Home Screen".
 Push notifications: Settings → turn on "New message notifications". iPhone needs iOS 16.4+ and the app must be added to the Home Screen.
-The server **does not compress responses itself**; enable compression in the proxy, as in the example above.
+The server gzips text and JSON itself; a proxy may compress further, as in the example above.
 
 ## Roles
 
@@ -76,6 +77,7 @@ Only official APIs are used, so accounts are not at risk of being blocked. **Add
 
 **Inbox**
 - Conversation list with filters (Needs reply / Unread / Mine …), **pin**, **snooze** (1 hour, 3 hours, tomorrow morning, 3 days), mark unread, swipe on touch screens, right-click or long-press for a menu.
+- The list loads 60 conversations and fetches more as you scroll; the unread count in the title includes the ones not loaded and does not depend on the filter.
 - **Needs reply** puts the longest-waiting customer first and shows the wait. Automatic messages (greeting, after-hours) and failed messages **do not count as a reply**.
 - **Contacts**: every customer you may see (including closed or snoozed), grouped by letter, searchable by name / phone / email / tag; tap one to see their details, then open the conversation.
 - **Search** ignores diacritics (`ngoc` matches `Ngọc`, `d` matches `đ`): by customer or phone number and by **message content** using a SQLite FTS5 full-text index (1–6 ms over about 118,000 messages), plus a search bar inside the open conversation. It matches consecutive words, and the last word as a prefix.
@@ -88,6 +90,8 @@ Only official APIs are used, so accounts are not at risk of being blocked. **Add
 - **Edit / recall sent messages:** website channel (while the customer has not received the message) and Telegram, within the allowed time (defaults: edit 15 min, recall 10 min). Facebook and Zalo OA are off because no officially verified API was found.
 - **Voice messages** (staff and website visitors, up to 3 minutes; needs HTTPS and microphone permission; an embedding `<iframe>` needs `allow="microphone"`).
 - **Retry when offline:** unsent messages stay in the staff browser and are resent in order, without duplicates.
+- The customer widget also keeps unsent text messages (dimmed) and resends them without duplicates.
+- **Accessibility:** dialogs keep keyboard focus, screen readers hear new messages, secondary text meets 4.5:1 contrast.
 - Staff messages show **"Sent by <name>"** underneath (internal only, customers never see it).
 
 **Customer panel**
@@ -108,11 +112,11 @@ server/   index.js (HTTP, WebSocket, webhooks, widget) · core.js (business logi
           connect.js (sign-in connection for Facebook / Zalo, token refresh, platform app credentials)
           features.js (automation, rules, reminders, bookings, reports, 2FA, edit/recall, link preview route)
           linkpreview.js (fetches page title/image, SSRF-safe) · channels.js (channel connectors)
-          files.js (uploads) · db.js (SQLite + FTS5) · push.js (Web Push)
+          files.js (uploads) · compress.js (gzip) · db.js (SQLite + FTS5) · push.js (Web Push)
 public/   index.html · app.js (UI core) · features.js (business-feature UI) · app.css · tokens.css
           i18n.js + i18n-en.js (languages) · fonts.css + fonts/ (generated, self-hosted fonts) · flags/
           sw.js (service worker) · widget.* (customer chat widget) · icon-set.js (generated) · icons/
-scripts/  smoke-test.js (57 end-to-end checks) · check-*.js (ratchets) · build-icons.js · build-fonts.js · reset-password.js
+scripts/  smoke-test.js (57 end-to-end checks) · ui-test.js (18 UI checks) · check-*.js (ratchets) · build-icons.js · build-fonts.js · reset-password.js
 data/     chat.db, uploads/, backups/, vapid.json — NEVER commit, and back it up
 ```
 
@@ -137,6 +141,7 @@ Every ratchet has a threshold of **0 violations**; it may go down, never up. Run
 | `check-radius.js` | Border radius uses only the `--r-xs / --r-s / --r-m / --r-full` scale (Windows 11 style: 8px for large blocks, 4px for controls). `--r-m` is only for top-level surfaces on an allow-list; blocks nested inside a card use `--r-s` so the corners stay concentric |
 | `check-font.js` | Font sizes use only the `--fs-*` scale in `tokens.css`, never raw px |
 | `check-css.js` | `app.css` has balanced braces and still defines the main layout rules (a deleted rule line once made the whole page scroll) |
+| `check-contrast.js` | Secondary text reaches 4.5:1 contrast on the main backgrounds (light and dark), as does the widget greeting |
 | `check-images.js` | Images with `loading="lazy"` must have `width` and `height` (no layout shift) |
 | `check-i18n.js` | Every Vietnamese string in `public/*.js` goes through `tr()`, every key has an English translation, and every Vietnamese server error message is translated. A line marked `// i18n-ok` is exempt |
 
@@ -157,9 +162,10 @@ Need a new icon: add its Lucide name to `USED` in `scripts/build-icons.js`, then
 - Only English and Vietnamese. Appearance choices are per browser. Wrong-password attempts are counted in memory (a restart clears them). Accent colours orange, purple and rose have only been looked at in dark mode in a quick pass.
 - Sending images or files out to Facebook / Zalo needs a public HTTPS `BASE_URL`; Zalo only sends and receives images, other files go out as links.
 - The Messenger Human Agent tag has not been approved by Meta or tried with a real send.
-- The customer widget does not retry when offline. Telegram edit/recall and voice recording have not been tried with the real service or a real microphone.
+- Telegram edit/recall and voice recording have not been tried with the real service or a real microphone.
 - Not built: auto-translation, AI reply suggestions, ZNS, "two agents replying to the same customer" detection.
-- The unread count is shared by the whole team. Reactions are internal only. There are no automated UI tests.
+- The unread count is shared by the whole team. Reactions are internal only. UI tests cover the main flows, not voice recording or the survey.
+- The customer widget does not queue images, files or voice messages while offline (a just-recorded voice message is lost). The unread count only covers the newest 1,000 conversations.
 - Link preview does not defend against DNS rebinding (an IP change between two lookups).
 
 ## Third-party licences

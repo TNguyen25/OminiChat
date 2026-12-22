@@ -11,6 +11,7 @@ import * as core from './core.js';
 import { sendOut, webHub, verifyFacebookSignature, verifyZaloSignature, maskConfig, telegramApi } from './channels.js';
 import { installConnect, getPlatform, refreshZaloTokens } from './connect.js';
 import { vapidPublicKey, saveSubscription, removeSubscription, pushToUsers } from './push.js';
+import { gzipResponses, gzipStatic } from './compress.js';
 import { saveFile, getFile, resolveAttachments, ingestRemote, MAX_BYTES } from './files.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +46,7 @@ seed();
 /* ---------- HTTP utilities ---------- */
 
 const app = express();
+app.use(gzipResponses);
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 
@@ -188,9 +190,11 @@ app.get('/api/contacts', auth, (req, res) => {
 app.get('/api/conversations', auth, (req, res) => {
   const filter = ['all', 'mine', 'unassigned', 'unread', 'waiting', 'closed'].includes(req.query.filter) ? req.query.filter : 'all';
   const qs = req.query;
-  res.json({ conversations: core.listConversations(req.user, { filter, hidePhone: core.phoneHidden(req.user), q: String(qs.q || '').slice(0, 100),
+  const limit = Math.max(1, Math.min(1000, Number(qs.limit) || 300)), unreadIds = [];
+  const list = core.listConversations(req.user, { filter, hidePhone: core.phoneHidden(req.user), q: String(qs.q || '').slice(0, 100),
     channel: qs.channel ? Number(qs.channel) : null, assignee: String(qs.assignee || '').slice(0, 10),
-    tag: String(qs.tag || '').slice(0, 40), days: Math.min(Number(qs.days) || 0, 365) }) });
+    tag: String(qs.tag || '').slice(0, 40), days: Math.min(Number(qs.days) || 0, 365), limit: limit + 1, unreadIds });
+  res.json({ conversations: list.slice(0, limit), more: list.length > limit, unread_ids: unreadIds });
 });
 
 app.get('/api/search', auth, (req, res) => {
@@ -620,7 +624,11 @@ app.post('/public/:key/send', (req, res) => {
   if (!VISITOR_RE.test(visitor) || (!text && !attachments.length)) return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
   if (throttled(`pub:${req.ip}`, 30, 60e3)) return res.status(429).json({ error: 'Bạn gửi quá nhanh' });
   const name = str(req.body.name, 60) || `Khách ${visitor.slice(0, 4)}`;
-  core.receiveInbound(ch, visitor, name, text, attachments);
+  const cid = str(req.body.client_id, 40);
+  if (cid && db.prepare(`SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN customers cu ON cu.id = c.customer_id
+    WHERE cu.channel_id = ? AND cu.external_id = ? AND m.direction = 'in' AND m.client_id = ?`).get(ch.id, visitor, cid)) return res.json({ ok: true });
+  const { message } = core.receiveInbound(ch, visitor, name, text, attachments);
+  if (cid) db.prepare('UPDATE messages SET client_id = ? WHERE id = ?').run(cid, message.id);
   res.json({ ok: true });
 });
 
@@ -665,7 +673,7 @@ app.get('/public/:key/messages', (req, res) => {
   const messages = conv ? core.listMessages(conv.id, null, 100)
     .filter((m) => m.direction === 'in' || m.direction === 'out')
     .filter((m) => !m.recalled_at)
-    .map((m) => ({ id: m.id, from: m.direction === 'in' ? 'me' : 'agent', text: m.text, attachments: m.attachments, at: m.created_at, edited: !!m.edited_at })) : [];
+    .map((m) => ({ cid: m.direction === 'in' ? m.client_id || undefined : undefined, id: m.id, from: m.direction === 'in' ? 'me' : 'agent', text: m.text, attachments: m.attachments, at: m.created_at, edited: !!m.edited_at })) : [];
   if (conv) db.prepare("UPDATE messages SET seen_at = ? WHERE conversation_id = ? AND direction = 'out' AND seen_at IS NULL").run(Date.now(), conv.id);
   res.json({ messages, survey: !!(conv && db.prepare('SELECT survey_pending AS p FROM conversations WHERE id = ?').get(conv.id).p) });
 });
@@ -830,12 +838,13 @@ app.post('/webhook/telegram/:key', (req, res) => {
 
 /* ---------- Static files (PWA) ---------- */
 
-app.use(express.static(path.join(root, 'public'), {
-  setHeaders(res, file) {
-    if (/sw\.js$|manifest\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache');
-    else if (/[\\/]fonts[\\/].*\.woff2$/.test(file)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
-  },
-}));
+const staticHeaders = (res, file) => {
+  if (/sw\.js$|manifest\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache');
+  else if (/[\\/]fonts[\\/].*\.woff2$/.test(file)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  else if (!res.get('Cache-Control')) res.set('Cache-Control', 'public, max-age=0');
+};
+app.use(gzipStatic(path.join(root, 'public'), staticHeaders));
+app.use(express.static(path.join(root, 'public'), { setHeaders: staticHeaders }));
 
 // The app screens have their own addresses (see the router in public/app.js): all return the same page.
 app.get(/^\/(chat|contacts|overview|settings)(\/[^/]*)?$/, (_req, res) => {
